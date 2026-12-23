@@ -16,7 +16,7 @@ const inject=`window.TEST={
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
  saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,
- cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
+ readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
  composeOcrRoster,setOcrResults,loadSelfProfile,saveSelfProfile,refreshOcrRoster,get selfProfile(){return selfProfile},setSelfProfile(p){selfProfile=p},get ocrRows(){return ocrPreviewRows},get ocrRawResults(){return ocrRawResults}
@@ -588,7 +588,7 @@ test('音频工作线程44.1/48kHz跨块重采样，200ms分包及尾包正确',
     assert(packets.slice(0,-1).every(x=>x.pcm.byteLength===6400));assert.equal(new DataView(packets[0].pcm).getInt16(0,true),8192);assert(output.at(-1).flushed);
   }
 });
-function cloudFixture(){
+function cloudFixture(auth={authMode:'shared',password:'fixture-password'}){
   const sockets=[];let stopped=0,closed=0,graphs=0;
   ctx.WebSocket=class {
     static OPEN=1;
@@ -599,13 +599,46 @@ function cloudFixture(){
   const audio=()=>({connect(next){return next},disconnect(){}});
   ctx.AudioWorkletNode=class {constructor(){Object.assign(this,audio());this.port={postMessage(){}};graphs++}};
   const track={stop(){stopped++},addEventListener(){}};
-  const s={round:t.state.meeting,url:'wss://fixture/api/asr',password:'fixture-password',channels:[],ready:false,finishing:false,
+  const s={round:t.state.meeting,url:'wss://fixture/api/asr',auth,channels:[],ready:false,finishing:false,
     stream:{getTracks:()=>[track],getAudioTracks:()=>[track]},context:{
       createMediaStreamSource:audio,createBiquadFilter:()=>({...audio(),frequency:{}}),createGain:()=>({...audio(),gain:{}}),
       createDynamicsCompressor:()=>({...audio(),threshold:{},ratio:{}}),close(){closed++;return Promise.resolve()}}};
   t.setCloud(s);t.connectCloudChannel(s);sockets[0].onopen();sockets[0].message({type:'ready',rolloverAfter:240});
   return {s,sockets,get stopped(){return stopped},get closed(){return closed},get graphs(){return graphs}};
 }
+test('个人凭据独立于网站口令，缺失或非法密钥不可回退',()=>{
+  elements.get('#asrAuthMode').value='personal';elements.get('#asrPassword').value='site-password';
+  elements.get('#asrResourceId').value='volc.seedasr.sauc.duration';
+  for(const key of ['', 'bad key', 'bad\nkey', '中文', 'a'.repeat(2049)]){
+    elements.get('#asrApiKey').value=key;assert.throws(()=>t.readCloudAuth(),/API Key/);
+  }
+  elements.get('#asrApiKey').value='visitor-private-key';const auth=t.readCloudAuth();
+  assert.equal(auth.apiKey,'visitor-private-key');assert.equal(auth.password,undefined);
+  elements.get('#asrResourceId').value='invalid';assert.throws(()=>t.readCloudAuth(),/服务版本/);
+  elements.get('#asrAuthMode').value='shared';assert.equal(t.readCloudAuth().password,'site-password');
+  assert.equal(t.readCloudAuth().apiKey,undefined);
+});
+test('个人密钥不进入存档，续接沿用本次凭据，结束后释放',()=>{
+  const auth={authMode:'personal',apiKey:'visitor-private-key',resourceId:'volc.seedasr.sauc.duration'};
+  const f=cloudFixture(auth);
+  assert.equal(JSON.parse(f.sockets[0].sent[0]).apiKey,auth.apiKey);
+  elements.get('#asrApiKey').value='different-key';
+  timers.get(f.s.current.rollover).fn();f.sockets[1].onopen();
+  const next=JSON.parse(f.sockets[1].sent[0]);assert.equal(next.apiKey,auth.apiKey);assert.equal(next.password,undefined);
+  say(1,'我在厨房');t.archiveGame();
+  assert(!JSON.stringify(t.state).includes('visitor-private-key'));
+  assert(!JSON.stringify(t.history).includes('visitor-private-key'));
+  assert(!Array.from(storage.values()).join('').includes('visitor-private-key'));
+  t.stopMic(true);assert.equal(f.s.auth,null);
+});
+test('个人和网站输入切换显示，识别期间禁止修改凭据',()=>{
+  elements.get('#asrAuthMode').value='personal';t.renderRecorder();
+  assert.equal(elements.get('#asrSharedSettings').hidden,true);assert.equal(elements.get('#asrPersonalSettings').hidden,false);
+  cloudFixture();t.renderRecorder();
+  for(const id of ['asrAuthMode','asrApiKey','asrResourceId','clearAsrApiKey'])assert.equal(elements.get('#'+id).disabled,true);
+  t.stopMic(true);elements.get('#asrAuthMode').value='shared';t.renderRecorder();
+  assert.equal(elements.get('#asrPersonalSettings').hidden,true);assert.equal(elements.get('#asrApiKey').disabled,false);
+});
 test('云端续接不重开麦克风，音频切换后先等旧末句再归属新发言',()=>{
   const f=cloudFixture(),s=f.s,old=f.sockets[0],processor=s.processor;
   timers.get(s.current.rollover).fn();const next=f.sockets[1];next.onopen();
@@ -817,7 +850,10 @@ test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
   ctx.navigator.userAgent=originalUA;delete ctx.AudioContext;delete ctx.navigator.mediaDevices;
   t.reset();say(3,'我是工程师，我在餐厅');t.state.activeSpeakerId=t.state.players[2].id;
   let exported;ctx.URL={createObjectURL(blob){exported=blob;return 'blob:test'},revokeObjectURL(){}};
-  t.exportCurrentGame();const restored=t.normalizeGame(JSON.parse(await exported.text()).state);
+  elements.get('#asrApiKey').value='private-export-test';
+  t.exportCurrentGame();const exportedText=await exported.text();
+  assert(!exportedText.includes('private-export-test'));assert(!exportedText.includes('apiKey'));
+  const restored=t.normalizeGame(JSON.parse(exportedText).state);
   assert.equal(restored.activeSpeakerId,t.state.activeSpeakerId);assert.equal(restored.startedAt,t.state.startedAt);
   assert.equal(restored.meeting,t.state.meeting);passed++;console.log('PASS 导出往返保留当前发言人、计时、地图与轮次');
   t.reset();say(1,'我是工程师');const before=t.state;

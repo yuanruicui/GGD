@@ -1,4 +1,4 @@
-"""豆包实时识别代理；凭据仅从服务器环境变量读取，不保存音频。"""
+"""豆包实时识别代理；支持站点凭据和访客临时密钥，不保存密钥或音频。"""
 import asyncio
 import gzip
 import hmac
@@ -90,6 +90,28 @@ def credentials(env):
     return headers
 
 
+async def session_credentials(config, env):
+    mode = config.get('authMode', 'shared')
+    if mode == 'personal':
+        key = config.get('apiKey', '')
+        if not isinstance(key, str) or not 1 <= len(key) <= 2048 or any(not 33 <= ord(c) <= 126 for c in key):
+            raise ValueError('请填写有效的个人语音识别 API Key（不含空格或换行）')
+        resource = config.get('resourceId', 'volc.seedasr.sauc.duration')
+        if resource not in ('volc.seedasr.sauc.duration', 'volc.bigasr.sauc.duration'):
+            raise ValueError('个人语音识别资源 ID 无效，请选择已开通的服务版本')
+        return credentials({'DOUBAO_API_KEY': key, 'DOUBAO_RESOURCE_ID': resource})
+    if mode != 'shared':
+        raise ValueError('凭据使用方式无效')
+    password = env.get('ASR_PASSWORD', '')
+    if len(password) < 16:
+        raise ValueError('后端尚未设置至少 16 位的 ASR_PASSWORD 访问口令')
+    supplied = config.get('password', '')
+    if not isinstance(supplied, str) or not hmac.compare_digest(supplied.encode(), password.encode()):
+        await asyncio.sleep(1)
+        raise ValueError('访问口令错误')
+    return credentials(env)
+
+
 def origin_allowed(request, env):
     origin = request.headers.get('Origin', '')
     allowed = [s.strip().rstrip('/') for s in env.get('ASR_ALLOWED_ORIGINS', '').split(',') if s.strip()]
@@ -132,16 +154,9 @@ async def serve_session(ws, app):
         if first.type != WSMsgType.TEXT:
             raise ValueError('缺少启动配置')
         config = json.loads(first.data)
-        password = env.get('ASR_PASSWORD', '')
-        if len(password) < 16:
-            raise ValueError('后端尚未设置至少 16 位的 ASR_PASSWORD 访问口令')
         if not isinstance(config, dict) or config.get('type') != 'start':
             raise ValueError('启动配置无效')
-        supplied = config.get('password', '')
-        if not isinstance(supplied, str) or not hmac.compare_digest(supplied.encode(), password.encode()):
-            await asyncio.sleep(1)
-            raise ValueError('访问口令错误')
-        headers = credentials(env)
+        headers = await session_credentials(config, env)
         payload = request_payload(config.get('hotwords', []))
         if app['slots'].locked():
             raise ValueError('识别服务繁忙，请稍后重试')

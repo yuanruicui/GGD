@@ -18,11 +18,13 @@ from asr_server_test import reply
 class VercelTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.connected = 0
+        self.keys = []
         self.pcm = []
         self.provider_closed = asyncio.Event()
 
         async def provider(request):
             self.connected += 1
+            self.keys.append(request.headers.get('X-Api-Key'))
             ws = web.WebSocketResponse()
             await ws.prepare(request)
             await ws.receive()
@@ -69,7 +71,7 @@ class VercelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event['type'], 'websocket.send')
         return json.loads(event['text'])
 
-    async def connect(self, origin='https://fixture.vercel.app', password='fixture-password-123456'):
+    async def connect(self, origin='https://fixture.vercel.app', password='fixture-password-123456', **auth):
         self.task = asyncio.create_task(asr.app({
             'type': 'websocket', 'headers': [(b'origin', origin.encode()), (b'host', b'fixture.vercel.app')]},
             self.incoming.get, self.outgoing.put))
@@ -77,8 +79,27 @@ class VercelTests(unittest.IsolatedAsyncioTestCase):
         first = await self.event()
         if first['type'] == 'websocket.accept':
             await self.incoming.put({'type': 'websocket.receive', 'text': json.dumps({
-                'type': 'start', 'password': password, 'hotwords': ['警长']})})
+                'type': 'start', 'password': password, 'hotwords': ['警长'], **auth})})
         return first
+
+    async def test_personal_key_without_site_credentials_and_final_drain(self):
+        os.environ.pop('DOUBAO_API_KEY')
+        os.environ.pop('ASR_PASSWORD')
+        await self.connect(password='', authMode='personal', apiKey='visitor-key')
+        self.assertEqual((await self.message())['type'], 'ready')
+        self.assertEqual(self.keys, ['visitor-key'])
+        await self.incoming.put({'type': 'websocket.receive', 'bytes': bytes(6400)})
+        await self.incoming.put({'type': 'websocket.receive', 'text': '{"type":"stop"}'})
+        self.assertEqual((await self.message())['utterances'][0]['text'], '过麦')
+        self.assertEqual((await self.message())['type'], 'done')
+        await self.task
+        self.assertEqual(asr.slots._value, 2)
+
+    async def test_invalid_personal_key_does_not_use_site_key(self):
+        await self.connect(authMode='personal', apiKey='')
+        self.assertEqual((await self.message())['type'], 'error')
+        await self.task
+        self.assertEqual(self.connected, 0)
 
     async def test_asgi_audio_final_and_rollover_hint(self):
         self.assertEqual((await self.connect())['type'], 'websocket.accept')

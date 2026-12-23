@@ -919,15 +919,30 @@ summary{cursor:pointer}
           </div>
           <div class="tip" id="audioHelp"></div>
           <div id="cloudSettings">
-            <div class="audio-field"><label for="asrPassword">服务访问口令</label>
-              <input id="asrPassword" type="password" autocomplete="off" placeholder="输入维护者提供的口令" aria-describedby="passwordHelp">
+            <div class="audio-field"><label for="asrAuthMode">识别额度来源</label>
+              <select id="asrAuthMode"><option value="shared">使用网站服务（访问口令）</option><option value="personal">使用自己的豆包 API Key</option></select>
             </div>
-            <div class="tip" id="passwordHelp">非豆包密钥，仅本页使用。开麦会上传声音及本局热词至豆包，停止时等待末句校正。</div>
+            <div id="asrSharedSettings">
+              <div class="audio-field"><label for="asrPassword">服务访问口令</label>
+              <input id="asrPassword" type="password" autocomplete="off" placeholder="输入维护者提供的口令" aria-describedby="passwordHelp">
+              </div>
+              <div class="tip" id="passwordHelp">非豆包密钥，仅本页使用。开麦会上传声音及本局热词至豆包，停止时等待末句校正。</div>
+            </div>
+            <div id="asrPersonalSettings" hidden>
+              <div class="audio-field"><label for="asrApiKey">个人语音识别 API Key</label>
+                <input id="asrApiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="输入火山引擎语音服务 API Key" aria-describedby="apiKeyHelp">
+              </div>
+              <div class="audio-field"><label for="asrResourceId">已开通的识别服务</label>
+                <select id="asrResourceId"><option value="volc.seedasr.sauc.duration">豆包流式语音识别 2.0 · 小时版</option><option value="volc.bigasr.sauc.duration">豆包流式语音识别 1.0 · 小时版</option></select>
+              </div>
+              <div class="tip" id="apiKeyHelp">使用你的语音识别额度，无需网站口令。需开通火山引擎语音识别服务，不是方舟聊天模型的 Key。密钥仅在当前页暂存，刷新清空，不进入对局存档或导出。开麦时密钥、声音及热词经下方服务地址转发至豆包；在线使用通过 HTTPS 加密，请仅使用你信任的后端。</div>
+              <button class="btn sm" id="clearAsrApiKey" type="button">清空个人密钥</button>
+            </div>
             <details class="audio-advanced"><summary>自定义服务地址</summary>
               <div class="audio-field"><label for="asrServer">云端服务地址（留空使用本站）</label>
                 <input id="asrServer" type="url" placeholder="https://你的识别服务域名" autocomplete="off" spellcheck="false">
               </div>
-              <div class="tip">自行部署时填写已配置豆包凭据的后端地址。</div>
+              <div class="tip">留空由本站后端转发；自定义后端需支持所选凭据方式。个人模式会将你的密钥发送给该后端。</div>
             </details>
             <div class="tip" id="cloudLevel" role="status">输入音量：未开启</div>
           </div>
@@ -1918,6 +1933,7 @@ function applyCloudResult(s,utterances,channel=s) {
 }
 function disposeCloud(s) {
   if(!s)return;
+  s.auth=null;
   clearTimeout(s.timer);releaseAudioInput(s);
   for(const c of s.channels||[]){clearTimeout(c.timer);clearTimeout(c.rollover);c.done=true;c.socket.close();}
   if(s.processor){s.processor.port.onmessage=null;s.processor.disconnect();}
@@ -1961,7 +1977,7 @@ function connectCloudChannel(s) {
   const ws=new WebSocket(s.url);c.socket=ws;s.channels.push(c);
   const active=()=>cloudSession===s&&wantListen&&!c.done;
   c.timer=setTimeout(()=>completeCloud(s,'连接超时，请检查云端配置和网络；未定稿部分请补录'),25000);
-  ws.onopen=()=>{if(active())ws.send(JSON.stringify({type:'start',password:s.password,hotwords:cloudHotwords()}));};
+  ws.onopen=()=>{if(active())ws.send(JSON.stringify({type:'start',...s.auth,hotwords:cloudHotwords()}));};
   ws.onerror=()=>{if(active())completeCloud(s,'无法连接云端服务，请检查 HTTPS 服务地址、允许来源及后端是否启动');};
   ws.onclose=()=>{if(active())completeCloud(s,'云端连接中断；已确认记录保留，未定稿部分请补录');};
   ws.onmessage=e=>{
@@ -2023,15 +2039,24 @@ function setupCloudAudio(s) {
   s.input.connect(highpass).connect(s.gain).connect(limiter).connect(s.processor).connect(s.context.destination);
   requestWakeLock();
 }
+function readCloudAuth() {
+  if($('#asrAuthMode').value==='personal'){
+    const apiKey=$('#asrApiKey').value.trim(),resourceId=$('#asrResourceId').value;
+    if(!/^[\x21-\x7e]{1,2048}$/.test(apiKey))throw new Error('请填写有效的个人语音识别 API Key（不含空格或换行）');
+    if(!['volc.seedasr.sauc.duration','volc.bigasr.sauc.duration'].includes(resourceId))throw new Error('请选择已开通的语音识别服务版本');
+    return {authMode:'personal',apiKey,resourceId};
+  }
+  const password=$('#asrPassword').value;
+  if(!password)throw new Error('请填写后端服务访问口令，或切换为使用自己的豆包 API Key');
+  return {authMode:'shared',password};
+}
 async function startCloudRecognition() {
   if(window.isSecureContext===false){failAudio('云端收音需要 HTTPS 页面或本机 localhost');return;}
-  let url;
-  try{url=cloudSocketUrl($('#asrServer').value.trim());}catch(e){failAudio(e.message);return;}
-  const password=$('#asrPassword').value;
-  if(!password){failAudio('请填写后端服务访问口令；不要填写豆包 API Key');return;}
+  let url,auth;
+  try{url=cloudSocketUrl($('#asrServer').value.trim());auth=readCloudAuth();}catch(e){failAudio(e.message);return;}
   if(!speechSupported()){failAudio(state.settings.audioSource==='shared'?sharedAudioHelp():'浏览器无法采集声音，请使用新版 Safari / Chrome / Edge');return;}
   if(!state.meetingActive)beginMeeting();
-  const s={round:state.meeting,url,password,channels:[],ready:false,finishing:false};
+  const s={round:state.meeting,url,auth,channels:[],ready:false,finishing:false};
   cloudSession=s;wantListen=true;lastRecordError='';renderRecorder();
   const active=()=>cloudSession===s&&wantListen;
   try{
@@ -2505,6 +2530,9 @@ function renderRecorder() {
   $('#asrProvider').value=state.settings.asrProvider;$('#asrProvider').disabled=wantListen;
   $('#cloudSettings').style.display=state.settings.asrProvider==='doubao'?'block':'none';
   $('#asrServer').value=state.settings.asrServer;$('#asrServer').disabled=wantListen;$('#asrPassword').disabled=wantListen;
+  const personal=$('#asrAuthMode').value==='personal';
+  $('#asrSharedSettings').hidden=personal;$('#asrPersonalSettings').hidden=!personal;
+  for(const id of ['asrAuthMode','asrApiKey','asrResourceId','clearAsrApiKey'])$('#'+id).disabled=wantListen;
   if(!cloudSession)$('#cloudLevel').textContent='输入音量：未开启';
   renderSharedAudio();
 }
@@ -4609,6 +4637,8 @@ function bindEvents() {
   $('#releaseSharedAudio').addEventListener('click',endDesktopSharing);
   $('#asrProvider').addEventListener('change',e=>{stopMic(true);state.settings.asrProvider=e.target.value;save();renderRecorder();});
   $('#asrServer').addEventListener('change',e=>{state.settings.asrServer=e.target.value.trim().slice(0,300);save();});
+  $('#asrAuthMode').addEventListener('change',()=>renderRecorder());
+  $('#clearAsrApiKey').addEventListener('click',()=>{$('#asrApiKey').value='';toast('个人密钥已清空');});
   $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);const session=cloudSession||audioSession;if(session?.gain)session.gain.gain.setTargetAtTime(state.settings.audioGain,session.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
   $('#ocrLayout').addEventListener('change',()=>{invalidateOcr();renderOcrGrid();});
   $('#ocrEngine').addEventListener('change',()=>{invalidateOcr();$('#ocrStatus').textContent='识别方式已切换，请重新识别。';});
@@ -4842,7 +4872,7 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && wantListen) requestWakeLock();
   });
-  window.addEventListener('pagehide',()=>{stopMic(true);renderRecorder();});
+  window.addEventListener('pagehide',()=>{stopMic(true);$('#asrApiKey').value='';renderRecorder();});
 
   window.addEventListener('hashchange', () => {
     const tab = (location.hash || '').replace('#', '');

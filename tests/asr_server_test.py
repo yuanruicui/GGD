@@ -69,13 +69,14 @@ class ProtocolTests(unittest.TestCase):
 class RelayTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.requests = []
+        self.headers = []
         self.audio = []
         self.final_seen = False
         self.drop = False
         self.provider_closed = asyncio.Event()
 
         async def fake_provider(request):
-            self.assertEqual(request.headers['X-Api-Key'], 'fixture-provider-key')
+            self.headers.append(dict(request.headers))
             ws = web.WebSocketResponse()
             await ws.prepare(request)
             config = await ws.receive()
@@ -113,14 +114,62 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
         await self.client.close()
         await self.upstream.close()
 
-    async def connect(self, password='fixture-password-123456'):
+    async def connect(self, password='fixture-password-123456', **auth):
         ws = await self.client.ws_connect('/api/asr', headers={'Origin': self.origin})
-        await ws.send_json({'type': 'start', 'password': password, 'hotwords': ['淼淼']})
+        await ws.send_json({'type': 'start', 'password': password, 'hotwords': ['淼淼'], **auth})
         return ws
+
+    async def test_personal_without_site_configuration(self):
+        self.app['env'].clear()
+        ws = await self.connect(password='', authMode='personal', apiKey='visitor-key', resourceId='volc.bigasr.sauc.duration')
+        self.assertEqual((await ws.receive_json())['type'], 'ready')
+        self.assertEqual(self.headers[0]['X-Api-Key'], 'visitor-key')
+        self.assertEqual(self.headers[0]['X-Api-Resource-Id'], 'volc.bigasr.sauc.duration')
+        await ws.send_bytes(bytes(6400))
+        self.assertEqual((await ws.receive_json())['type'], 'result')
+        await ws.send_json({'type': 'stop'})
+        self.assertTrue((await ws.receive_json())['utterances'][0]['definite'])
+        self.assertEqual((await ws.receive_json())['type'], 'done')
+        await ws.close()
+        ws = await self.connect()
+        self.assertIn('ASR_PASSWORD', (await ws.receive_json())['message'])
+        await ws.close()
+
+    async def test_personal_sessions_isolated_from_each_other_and_site(self):
+        a = await self.connect(authMode='personal', apiKey='visitor-a')
+        self.assertEqual((await a.receive_json())['type'], 'ready')
+        b = await self.connect(authMode='personal', apiKey='visitor-b')
+        self.assertEqual((await b.receive_json())['type'], 'ready')
+        self.assertEqual([h['X-Api-Key'] for h in self.headers], ['visitor-a', 'visitor-b'])
+        for ws in (a, b):
+            await ws.send_json({'type': 'stop'})
+            await ws.receive_json()
+            self.assertEqual((await ws.receive_json())['type'], 'done')
+            await ws.receive()
+            await ws.close()
+        site = await self.connect()
+        self.assertEqual((await site.receive_json())['type'], 'ready')
+        self.assertEqual(self.headers[-1]['X-Api-Key'], 'fixture-provider-key')
+        self.assertEqual(self.app['env'], self.env)
+        await site.close()
+
+    async def test_invalid_personal_never_falls_back_or_echoes_key(self):
+        cases = [{'apiKey': key} for key in ['', None, 42, 'secret\r\nheader', '私密', 'x' * 2049, 'secret key']]
+        cases += [{'apiKey': 'private-fixture', 'resourceId': 'invalid'}, {'authMode': 'unknown', 'apiKey': 'private-fixture'}]
+        for auth in cases:
+            with self.subTest(auth=auth):
+                ws = await self.connect(**{'authMode': 'personal', **auth})
+                message = await ws.receive_json()
+                self.assertEqual(message['type'], 'error')
+                self.assertNotIn('private-fixture', message['message'])
+                self.assertNotIn('secret', message['message'])
+                await ws.close()
+        self.assertEqual(self.headers, [])
 
     async def test_live_audio_partial_and_final_drain(self):
         ws = await self.connect()
         self.assertEqual((await ws.receive_json())['type'], 'ready')
+        self.assertEqual(self.headers[0]['X-Api-Key'], 'fixture-provider-key')
         await ws.send_bytes(bytes(6400))
         partial = await ws.receive_json()
         self.assertFalse(partial['utterances'][0]['definite'])
