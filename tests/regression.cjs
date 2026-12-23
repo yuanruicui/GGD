@@ -15,7 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
- saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,
+ saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,
  readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
@@ -25,6 +25,82 @@ vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../fl
 const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
+const research=fs.readFileSync(path.join(__dirname,'../docs/research-v4.13/04_话术与情景.md'),'utf8');
+const phraseRules=['standing','standing','standing','standing','standing','standing','linked','pod','linked','linked','lost','linked','magpie','cuckoo','dream','dream','gravy','cuckoo','corruption','manor','carnival','upstairs','upstairs','upstairs','dream','corruption'];
+for(const line of research.split('\n').filter(l=>/^\| T\d+ /.test(l))){
+  const [,code,text]=line.split('|').map(x=>x.trim()),n=Number(code.slice(1));
+  test(`${code}：保留原话与规则参考，不当作确认事件`,()=>{
+    t.setMap(n===8?'eagleton':n===20?'mallard':n===21?'carnival':[15,22,23,24].includes(n)?'upstairs':'mallard');
+    say(1,text);assert.equal(t.state.speeches[0].text,text);
+    const refs=t.analysis.evidence.filter(e=>e.type==='规则参考');
+    assert(refs.some(e=>e.id.endsWith(':'+phraseRules[n-1])),code);
+    assert(refs.every(e=>e.informational&&e.quotes[0].text===text));
+    assert([...t.analysis.scores.values()].every(s=>s===0),code+' 意外加分');
+    const expected={3:'剑士',15:'清醒梦者',25:'渡鸦'}[n];
+    assert.equal(t.analysis.claims.filter(c=>c.type==='role').map(c=>c.role).join(','),expected||'',code+' 自报');
+    assert(!t.analysis.claims.some(c=>['kill','sawAt'].includes(c.type)),code+' 误提取实体');
+    if(n===15)assert(!t.analysis.claims.some(c=>c.type==='selfLoc'));
+    if(n===10){assert(t.analysis.claims.some(c=>c.type==='roleDeny'&&c.role==='寄生虫'));assert(t.analysis.claims.some(c=>c.type==='vote'&&c.targetId===t.state.players[2].id));}
+    if(n===25)assert(t.analysis.claims.some(c=>c.type==='roleDeny'&&c.role==='乌鸦'));
+  });
+}
+const scenarioMaps=['mallard','eagleton','mallard','upstairs','upstairs'];
+const scenarioRefs=[['standing'],['linked','pod'],['lost'],['upstairs'],['dream']];
+for(const [i,block] of [...research.matchAll(/【情景 S\d+】([\s\S]*?)```/g)].entries()){
+  test(`S0${i+1}：多人情景只按可证实的说法分析`,()=>{
+    t.setMap(scenarioMaps[i]);
+    for(const [,seat,text] of block[1].matchAll(/第1轮，(\d+)号：“([^”]+)”/g))say(Number(seat),text);
+    assert(t.state.speeches.length>0);
+    for(const rule of scenarioRefs[i])assert(t.analysis.evidence.some(e=>e.type==='规则参考'&&e.id.endsWith(':'+rule)),rule);
+    if(i!==2){assert([...t.analysis.scores.values()].every(s=>s===0));assert(!t.analysis.claims.some(c=>c.type==='kill'));}
+    else {assert(t.analysis.claims.some(c=>c.type==='kill'));assert.equal(t.analysis.scores.get(t.state.players[2].id),0);}
+    assert(t.state.players.every(p=>p.alive));
+  });
+}
+test('14 项地图、83 项职业覆盖，旧地图与独立名称保持兼容',()=>{
+  assert.equal(t.MAPS.length,14);assert.equal(t.roleNames().length,83);
+  assert.equal(t.MAPS.find(m=>m.id==='upstairs').rooms.length,0);
+  assert.equal(t.MAPS.find(m=>m.id==='mallard').rooms.length,15);
+  assert(t.MAPS.find(m=>m.id==='mallardon').name.includes('旧称哥斯拉'));
+  for(const [alias,name] of [['Wereduck','狼鸭'],['Camo Duck','迷彩鸭'],['Spotter','观察手'],['Raven','渡鸦'],['Crow','乌鸦']])assert.equal(t.canonicalRole(alias),name);
+  t.setMap('upstairs');t.saveRoleNote(t.state.players[0].id,'Wereduck');t.loadState();
+  assert.equal(t.state.settings.mapId,'upstairs');assert.equal(t.state.roleNotes[0].role,'狼鸭');
+  t.openRoleModal(t.state.players[0].id);assert(elements.get('#roleReference').innerHTML.includes('Trick or Treat'));
+  assert(elements.get('#mapReference').innerHTML.includes('人数阈值'));
+});
+test('地图机制按发言所属地图隔离，跨轮重算不套当前地图',()=>{
+  t.setMap('mallard');say(1,'地狱火、骑士和恢复舱，氦气与老虎');
+  assert(!t.analysis.evidence.some(e=>e.type==='规则参考'));
+  t.setMap('upstairs');say(2,'地狱火与冲锋骑士');
+  assert.equal(t.analysis.evidence.filter(e=>e.type==='规则参考').length,1);
+  t.setMap('carnival');say(3,'氦气转盘和老虎');
+  const refs=t.analysis.evidence.filter(e=>e.type==='规则参考');assert.equal(refs.length,2);
+  assert(refs.some(e=>e.id.endsWith(':upstairs')));assert(refs.some(e=>e.id.endsWith(':carnival')));
+});
+test('梦境跨逗号不写物理目击，句号后实体话术恢复',()=>{
+  say(1,'梦游时我在餐厅，然后去了厨房，看到2号在厨房。看到3号在餐厅');
+  assert(!t.analysis.claims.some(c=>c.type==='selfLoc'));
+  const seen=t.analysis.claims.filter(c=>c.type==='sawAt');assert.equal(seen.length,1);assert.equal(seen[0].targetId,t.state.players[2].id);
+});
+test('普通席位和昵称转述不切换发言人，明确冒号前缀仍可归属',()=>{
+  const first=t.state.players[0].id;t.state.players[1].name='小明';
+  for(const raw of ['2号说，我是剑士','2号说他是剑士','小明说，我是警长']){
+    t.state.activeSpeakerId=first;t.commitSpeech(raw,'mic');
+    assert.equal(t.state.speeches.at(-1).playerId,first);assert.equal(t.state.speeches.at(-1).text,raw);
+  }
+  assert(!t.analysis.claims.some(c=>c.type==='role'));
+  t.commitSpeech('2号说：我是剑士','manual');assert.equal(t.state.speeches.at(-1).playerId,t.state.players[1].id);
+});
+test('梦中吞人、钻管道不写成现实行为',()=>{
+  say(1,'梦游时我被2号吞了，我刚才钻了管道');
+  assert(!t.analysis.claims.some(c=>['eat','ability','vent'].includes(c.type)));
+  assert([...t.analysis.scores.values()].every(s=>s===0));
+});
+test('规则卡不改变原始 ASR，兼容医师不触发重复身份',()=>{
+  say(1,'我是医师');say(2,'我是医师');assert([...t.analysis.scores.values()].every(s=>s===0));
+  for(const raw of ['洗却','肉质','提狐','马拉多','楼上']){say(1,raw);assert.equal(t.state.speeches.at(-1).text,raw);}
+  assert(!t.analysis.evidence.some(e=>e.type==='规则参考'));
+});
 test('手动职业在席位和档案同步显示，修改、删除不会影响自报或评分',()=>{
   const id=t.state.players[0].id;say(1,'我是工程师');const score=t.analysis.scores.get(id);
   assert(t.saveRoleNote(id,'侦探'));assert(elements.get('#playersGrid').innerHTML.includes('标记：侦探'));
@@ -856,6 +932,12 @@ test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
   const restored=t.normalizeGame(JSON.parse(exportedText).state);
   assert.equal(restored.activeSpeakerId,t.state.activeSpeakerId);assert.equal(restored.startedAt,t.state.startedAt);
   assert.equal(restored.meeting,t.state.meeting);passed++;console.log('PASS 导出往返保留当前发言人、计时、地图与轮次');
+  t.setMap('upstairs');t.saveRoleNote(t.state.players[0].id,'Spotter');say(1,'我在镜室门口');
+  t.exportCurrentGame();const upstairsExport=await exported.text();t.reset();
+  assert(await t.importCurrentGame({text:async()=>upstairsExport}));
+  assert.equal(t.state.settings.mapId,'upstairs');assert.equal(t.state.roleNotes[0].role,'观察手');
+  assert.equal(t.state.speeches.at(-1).mapId,'upstairs');assert.equal(t.state.speeches.at(-1).text,'我在镜室门口');
+  passed++;console.log('PASS 楼上与新增模式职业真实 JSON 导出导入保留');
   t.reset();say(1,'我是工程师');const before=t.state;
   assert.equal(await t.importCurrentGame({text:async()=>JSON.stringify({players:[null],speeches:[]})}),false);assert.equal(t.state,before);
   console.log('PASS 原子导入失败不改动原局');

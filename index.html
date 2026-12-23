@@ -996,6 +996,7 @@ summary{cursor:pointer}
         <div class="map-toolbar"><button class="btn sm" id="mapZoomOut" aria-label="缩小地图">−</button><button class="btn sm" id="mapZoomIn" aria-label="放大地图">＋</button><button class="btn sm" id="mapFit">适应窗口</button><button class="btn sm" id="mapReset">复位</button><span class="panel-sub">放大后可横向滚动</span></div>
         <div id="mapBoard" class="map-board"></div>
         <p class="map-note" id="mapAttribution"></p>
+        <details class="map-note"><summary>地图机制与资料状态</summary><div id="mapReference"></div></details>
         <div id="mapRoomDetails" class="map-unplaced" aria-live="polite"></div>
         <div class="map-replay"><button class="btn sm" id="mapPrev" aria-label="上一条位置">‹</button><input id="mapReplay" type="range" min="0" max="0" value="0" aria-label="位置记录回放进度"><button class="btn sm" id="mapNext" aria-label="下一条位置">›</button><button class="btn sm" id="mapLive">最新</button><output id="mapReplayLabel" aria-live="polite"></output></div>
         <div id="mapUnplaced" class="map-unplaced"></div>
@@ -1302,6 +1303,7 @@ summary{cursor:pointer}
     <div class="field"><label for="rolePreset">职业池</label><select id="rolePreset" aria-describedby="roleCatalogHint"></select><div class="tip" id="roleCatalogHint">按阵营查找；这是职业参考库，本局启用职业以房间设置为准。不同版本的名称和能力可能不同。</div></div>
     <div class="field"><label for="roleInput">手动笔记（不会冒充玩家自报）</label><input type="text" class="role-note-input" id="roleInput" list="roleOptions" maxlength="30" placeholder="选择职业，或输入国际服新职业"><datalist id="roleOptions"></datalist></div>
     <p class="map-note">中英文职业名自动归一；自报身份随发言自动标记。手动标记单独保存，留空可清除该玩家笔记。</p>
+    <div class="map-note" id="roleReference" aria-live="polite"></div>
     <button class="btn primary" id="saveRoleBtn">保存职业笔记</button>
   </div>
 </div></div>
@@ -1318,7 +1320,7 @@ summary{cursor:pointer}
 const STORE_KEY = 'ggd_copilot_state_v3';
 const HISTORY_KEY = 'ggd_copilot_history_v1';
 const ROLES = ['鹅','鸭子','加拿大鹅','正义使者','殡仪员','警长','复仇者','星界行者','模仿者','刺客','专业杀手','静语者','食鸟鸭','政治家','锁匠','冒险家','侦探','通灵','观鸟者','恋人','派对狂','忍者','隐身者','渡鸦','传教士','变形者','呆呆鸟','探测员','狙击手','鸽子','科学家','肉汁','连环杀手','爆炸王','超能力者','说客','默剧演员','猎鹰','士兵','生存主义者','掠夺者','跟踪者','小丑','鹈鹕','工程师','医师'];
-const GENERIC_ROLES = ['鹅','鸭子','未知','中立'];
+const GENERIC_ROLES = ['鹅','鸭子','未知','中立','医师'];
 const LOCATIONS = ['大堂','餐厅','厨房','引擎室','指挥室','医疗室','实验室','保安室','储藏室','酒窖','军械库','墓地','走廊','卧室','钟楼','码头','温室','冰库','熔炉','监狱','花园','图书馆','岗亭','通风口'];
 const COLORS = ['#5eead4','#93c5fd','#f0abfc','#fcd34d','#86efac','#fca5a5','#c4b5fd','#fdba74','#67e8f9','#f9a8d4','#a3e635','#e5e7eb','#7dd3fc','#fda4af','#bef264','#d8b4fe'];
 const CN_NUM = ['','一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五','十六'];
@@ -1332,7 +1334,8 @@ const MAPS = [
   ['jungle','Jungle Temple · 丛林神殿',[]], ['basement','The Basement · 地下室',[]],
   ['sands','Ancient Sands · 古沙',[]], ['bloodhaven','Bloodhaven · 血港',[]],
   ['eagleton','Eagleton Springs · 鹰翔温泉',[]], ['carnival','The Carnival · 嘉年华',[]],
-  ['mallardon','Mallardon · 哥斯拉地图',[]], ['custom','其他 / 自定义地图',[]]
+  ['mallardon','Mallardon · 马拉东（旧称哥斯拉地图）',[]],
+  ['upstairs','The Upstairs · 楼上',[]], ['custom','其他 / 自定义地图',[]]
 ].map(([id,name,rooms])=>({id,name,rooms}));
 const FLOORPLANS = window.GGD_FLOORPLANS || {};
 MAPS.forEach(m=>{if(FLOORPLANS[m.id])m.rooms=FLOORPLANS[m.id].rooms.map(r=>r.name);});
@@ -1361,17 +1364,77 @@ const ROLE_ALIASES = Object.assign(Object.create(null), {
   默剧演员:['哑剧演员','Mime'],小丑:['Clown'],掠夺者:['Looter'],狙击手:['Sniper'],
   巫医:['Witch Doctor'],迷路小鸭:['迷失小鸭','Lost Duckling'],携带者:['Carrier'],寄生虫:['Parasite'],
   剑士:['剑客','Swordsman'],雄鹰:['Hawk'],无人机:['Drone'],
-  大祭司:['High Priest'],入教者:['Initiate'],食罪者:['Sin Eater']
+  大祭司:['High Priest'],入教者:['Initiate'],食罪者:['Sin Eater'],
+  狼鸭:['Wereduck'],迷彩鸭:['Camo Duck'],观察手:['Spotter']
 });
 ROLES.push(...Object.keys(ROLE_ALIASES).filter(r=>!ROLES.includes(r)));
 // 参考来源、别名与模式边界见「职业与话术规则.md」。未确认机制不参与判定。
 const ROLE_GROUPS = [
   ['鹅阵营',['鹅','加拿大鹅','正义使者','殡仪员','警长','复仇者','星界行者','模仿者','政治家','锁匠','冒险家','侦探','通灵','观鸟者','探测员','科学家','肉汁','说客','士兵','生存主义者','跟踪者','工程师','保镖','网红','街头小孩','追踪者','占卜师','验尸官','清醒梦者']],
   ['鸭阵营',['鸭子','刺客','专业杀手','静语者','食鸟鸭','派对狂','忍者','隐身者','传教士','变形者','狙击手','连环杀手','爆炸王','超能力者','默剧演员','掠夺者','小丑','间谍','雇佣杀手','告密者','身份窃贼','殡葬者','术士','丘比特','巫医','迷路小鸭','携带者','寄生虫','剑士','无人机']],
-  ['中立阵营',['中立','呆呆鸟','决斗呆呆鸟','鸽子','秃鹫','猎鹰','鹈鹕','渡鸦','布谷鸟','喜鹊','雄鹰']],
+  ['中立阵营',['呆呆鸟','决斗呆呆鸟','鸽子','秃鹫','猎鹰','鹈鹕','渡鸦','布谷鸟','喜鹊','雄鹰']],
   ['腐化模式',['审判官','圣徒','恶魔猎手','裁缝','乌鸦','大祭司','入教者','食罪者']],
-  ['跨阵营 / 兼容名称',['恋人','医师']]
+  ['其他模式（不可套用经典局）',['狼鸭','迷彩鸭','观察手']],
+  ['跨阵营 / 兼容名称',['恋人','医师','中立']]
 ];
+
+// 官方正文与社区线索分开标注；规则参考永不写成已发生事件或参与计分。
+const RULE_SOURCES = {
+  v413:['官方 v4.13','1851729137130707'],v412:['官方 v4.12','1845383656383544'],
+  v410:['官方 v4.10','1840944183774560'],v408:['官方 v4.08','1830163047255697'],
+  v407:['官方 v4.07','1826362059919075'],
+  wiki:['社区资料 · 待当前版本复核','https://goose-goose-duck.fandom.com/wiki/Roles']
+};
+const RULE_REFERENCES = [
+  {id:'standing',roles:['剑士','加拿大鹅','网红'],match:/剑士|加拿大鹅|(?:碰|撞).*(?:倒|尸)|站.*(?:尸体|不动)/,source:'v410',text:'剑士以蓄力冲刺击杀，尸体保持站立直到首次触碰。加拿大鹅报尸、网红死亡通知也在触碰时触发；触碰者不等于凶手，死亡时间不等于倒地时间。'},
+  {id:'linked',roles:['携带者','寄生虫'],match:/携带者|寄生|两个坏人|2个坏人/,source:'v408',text:'携带者与寄生虫生命绑定，一方死亡另一方也死亡；胜负人数合计为 1 鸭。寄生虫恒弃票，携带者可投票。弃票或人数说法不能证明具体玩家身份。'},
+  {id:'pod',roles:[],map:'eagleton',match:/恢复舱|寄生/,source:'v408',text:'鹰翔温泉恢复舱可消灭感染玩家体内的寄生虫；本批没有秘密实验室原图，不能据此生成房间坐标。'},
+  {id:'lost',roles:['迷路小鸭'],match:/迷路小鸭|迷失小鸭|误杀|刀了|杀了/,source:'v408',text:'迷路小鸭与其他鸭互相不认识，存在误杀同阵营的可能；被刀不等于已证实鹅。'},
+  {id:'witch',roles:['巫医'],match:/巫医/,source:'v408',text:'巫医凝视被诅咒目标可穿墙和障碍，黑暗与关灯不能保护目标；雾及环境效果可能影响能力。不要只凭隔墙或关灯判定说法不可能。'},
+  {id:'dream',roles:['清醒梦者','渡鸦'],match:/清醒梦者|梦游|梦境|梦中|渡鸦/,source:'v408',text:'清醒梦者会议中可探索、每会最多做 2 个任务；梦中身份隐藏，看到的位置不能直接绑定玩家编号，也不作为肉身移动。渡鸦狩猎结束时梦者仍存活则鹅获胜；渡鸦 Raven 与腐化模式乌鸦 Crow 分开。'},
+  {id:'cuckoo',roles:['布谷鸟'],match:/布谷鸟|鸟蛋/,source:'v408',text:'布谷鸟放蛋，其他玩家可砸蛋阻止狩猎。狩猎可追入管道和藏身点；不要把管道或柜子当作必然安全区。不据发言断言已触发狩猎。'},
+  {id:'magpie',roles:['喜鹊'],match:/喜鹊/,source:'v410',text:'喜鹊只在会议投票阶段猜身份，可猜死亡玩家；猜错结束本会猜测。猜对播放全场音效，但不暴露施放者；获胜所需次数以本局界面为准。'},
+  {id:'gravy',roles:['肉汁'],match:/肉汁/,source:'v413',text:'v4.13 修复肉汁被动未将击杀重定向到附近鸭的问题；谁倒地不能单凭这一句话确定，需核对附近玩家、触发条件与版本。'},
+  {id:'wereduck',roles:['狼鸭'],match:/狼鸭|Wereduck/i,source:'v412',text:'仅 Trick or Treat 模式：变身后才能击杀，村民被杀后成为 Thrall；附近 Thrall 移速提高并降低狼鸭击杀冷却，技能可借 Thrall 感知附近村民。消灭村民获胜，会议中外观正常且可被投出。'},
+  {id:'camo-pending',roles:['迷彩鸭'],source:'wiki',text:'Camo Duck：提交资料列为 Tastes Like Chicken / Chicken Dinner 模式，称可在攻击前短暂隐身。该模式归属与能力待游戏设置截图复核，不按经典局鸭能力套用。'},
+  {id:'spotter-pending',roles:['观察手'],source:'wiki',text:'Spotter：提交资料列为 Hoot & Seek 猎人方，称可扫描 Owl 并协助 Sniper。模式、扫描范围及颜色含义待当前版本复核，不按经典鹅或鸭能力套用。'},
+  {id:'mimic',roles:['模仿者'],match:/模仿者|模仿鹅/,source:'wiki',text:'社区资料称模仿者会被鸭识别为队友；与迷路小鸭不同。地下室禁用说法尚缺当前版本官方正文或设置截图，不据此禁选或判假身份。'},
+  {id:'corruption',roles:['审判官','圣徒','恶魔猎手','裁缝','大祭司','入教者','食罪者','乌鸦'],match:/审判官|圣徒|恶魔猎手|裁缝|大祭司|入教者|食罪者|腐化|乌鸦/,source:'wiki',text:'仅作腐化模式资料核对：审判官看腐化值，不等于侦探验刀；大祭司猜错不自亡及命中音效、其他腐化角色细则待当前版本复核。乌鸦 Crow 不与渡鸦 Raven 合并；未提供房间模式截图，不能据此确认本局角色。'},
+  {id:'upstairs',roles:['冒险家'],map:'upstairs',match:/骑士|地狱火|镜室|虚空|藏身/,source:'v413',text:'楼上随每轮开始人数改变开放区域；镜室提供传送，更多玩家可开放虚空，公告未给人数阈值。冲锋骑士可击杀沿途玩家，冒险家免疫；地狱火致命，部分藏身点不安全。失尸、地狱火不可报尸及骑士内无痕击杀细则尚待复核。'},
+  {id:'mummy',roles:[],map:'sands',match:/木乃伊|禁闭通道|禁行通道/,source:'v408',text:'v4.08 起木乃伊可以进入禁闭通道。沙尘暴、献祭铃铛和魔镜细则来自社区资料，待当前版本实测。'},
+  {id:'manor',roles:[],map:'mallard',match:/马桶|冲水|池塘|吊灯/,source:'wiki',text:'社区资料提及庄园厕所冲水至池塘、门厅吊灯和藏身点；具体条件待游戏截图复核。口述突变位置不能单凭这一点认定非法位移。'},
+  {id:'carnival',roles:[],map:'carnival',match:/氦气|转盘|老虎/,source:'wiki',text:'社区资料提及嘉年华氦气变声与老虎失尸；尚缺当前版本证据，不据此认定变声技能、食鸟鸭或鹈鹕在场。'},
+  {id:'rename',roles:[],map:'mallardon',source:'v407',text:'v4.07 正式将 Godzilla 地图更名 Mallardon，漫画店与实验室视觉有调整；保留原地图 ID，与马拉德庄园区分。'},
+  {id:'pool',roles:['猎鹰','鹈鹕'],source:'v408',text:'经典模式设置允许同时勾选互斥角色，但它们仍互相排斥且不保证入局。可勾选不等于同局共存；实际职业数量以房间截图为准。'}
+];
+const MAP_REFERENCE_NOTES = {
+  mallard:'保留原 15 个地点及绘图；厕所传送、吊灯等社区细则待复核。',
+  mothergoose:'保留原 15 个地点及绘图；气闸、监控、通风口连通性待当前截图复核。',
+  'black-swan':'保留原 14 个地点及绘图；货舱/气闸、秘密房间仅是候选缺项，未新增房间或坐标。',
+  nexus:'保留原 13 个地点及绘图；传送室与区域连接待截图复核。',
+  goosechapel:'保留原 18 个地点及绘图；法院铃铛、监牢和下水道分组待当前版本复核。',
+  jungle:'保留原 13 个地点及绘图；殡葬者适用地图范围待官方或设置截图复核。',
+  basement:'保留原 14 个地点及绘图；模仿者禁用、殡葬者可用说法待设置截图复核。',
+  sands:'暂无完整底图；术士专属地图、沙尘暴与魔镜细则待复核。',
+  bloodhaven:'暂无完整底图；腐化模式参考与经典职业分开，不能凭地图自动推定模式。',
+  eagleton:'暂无完整底图；恢复舱关联已核实，秘密实验室具体位置、其他清除效果及冷却待复核。',
+  carnival:'暂无完整底图；转盘、老虎与特殊语音效果来自社区资料。',
+  mallardon:'暂无完整底图；正式英文名 Mallardon，中文马拉东为参考译名。',
+  upstairs:'v4.13 新地图；暂无完整底图、人数阈值及房间编号。“楼上”不作全局地点别名。',
+  custom:'自定义地图保留手动地点记录；不套用其他地图机制。'
+};
+function ruleSourceLink(key) {
+  const [label,target]=RULE_SOURCES[key];
+  const url=target.startsWith('https:')?target:`https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/${target}`;
+  return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`;
+}
+function referenceCards(rules) {
+  return rules.map(r=>`<p>${esc(r.text)} ${ruleSourceLink(r.source)}</p>`).join('');
+}
+function renderRoleReference() {
+  const role=canonicalRole($('#roleInput').value),rules=RULE_REFERENCES.filter(r=>r.roles.includes(role));
+  $('#roleReference').innerHTML=rules.length?referenceCards(rules):esc(role?'本条目保留供笔记与检索；本批尚无可用的已核实能力卡。请以游戏当前版本和房间设置为准。':'选择职业可查看能力边界与来源。');
+}
 
 function roleNames() { return [...new Set([...ROLES,...state.settings.customRoles])]; }
 function canonicalRole(value) {
@@ -2332,7 +2395,7 @@ function detectSpeaker(text) {
     const p = resolveRef(seatPrefix[1]);
     if (p) return { playerId: p.id, text: cleaned.slice(seatPrefix[0].length).trim() };
   }
-  const sayPrefix = cleaned.match(/^\s*(\d{1,2})\s*号\s*说\s*[：:，,]?\s*/);
+  const sayPrefix = cleaned.match(/^\s*(\d{1,2})\s*号\s*说\s*[：:]\s*/);
   if (sayPrefix) {
     const p = playerBySeat(parseInt(sayPrefix[1], 10));
     if (p) return { playerId: p.id, text: cleaned.slice(sayPrefix[0].length).trim() };
@@ -2342,7 +2405,7 @@ function detectSpeaker(text) {
     .sort((a, b) => b.name.length - a.name.length);
   for (const p of named) {
     const n = p.name.trim();
-    const re = new RegExp(`^\\s*${escRe(n)}\\s*(?:说)?\\s*[：:，,]\\s*`);
+    const re = new RegExp(`^\\s*${escRe(n)}(?:\\s*说\\s*[：:]|\\s*[：:，,])\\s*`);
     if (re.test(cleaned)) {
       return { playerId: p.id, text: cleaned.replace(re, '').trim() };
     }
@@ -2745,14 +2808,16 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
   const refSrc=buildRefSource();
   const result=[];
   const seen=new Set();
-  let selfContext=false,reportedContext=false;
+  let selfContext=false,reportedContext=false,dreamContext=false;
   const parts=String(text).match(/[^，,。！？!?；;\n]+[，,。！？!?；;\n]?/g)||[];
   for(const [clauseIndex,part] of parts.entries()) {
     const clause=part.replace(/[，,。！？!?；;\n]$/,'').trim();
     if(!clause)continue;
     // 引用、假设和反问不当作肯定声明。
-    const reported=reportedContext || /^(?:他说|她说|\S{1,12}说我|听说|如果|假如|假设)|[“”「」"]/.test(clause) || new RegExp(`^(${refSrc})\\s*(?:说|声称|表示|讲)`).test(clause);
+    const reported=reportedContext || /^(?:他说|她说|\S{1,12}说我|听说|如果|假如|假设|就算|即使|哪怕)|[“”「」"]/.test(clause) || new RegExp(`^(${refSrc})\\s*(?:说|声称|表示|讲)`).test(clause);
     reportedContext=reported && /[，,]$/.test(part);
+    const dream=dreamContext || /梦游|梦境|梦中|梦里|开会期间/.test(clause);
+    dreamContext=dream && /[，,]$/.test(part);
     const uncertain=/可能|好像|似乎|也许|应该|难道|是不是|是否|还是|感觉|猜测|估计|吗$/.test(clause)||/[？?]$/.test(part);
     const negative=/没(?:有)?|不是|并非|不在|不曾|别|不要|不能|不想|不打算|不保|不投|不票|不出|不跳/.test(clause);
     const timeKey=/整轮|全程|一直/.test(clause)?'整轮':/报警(?:的)?时(?:候)?|报尸(?:的)?时(?:候)?/.test(clause)?'报警时':/开会前/.test(clause)?'开会前':'';
@@ -2764,6 +2829,7 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     if(reported) continue;
     const legacy=extractLegacyClaims(clause,speakerId,meeting,speechId);
     for(const c of legacy) {
+      if(dream && ['selfLoc','sawAt','kill','together','vent','accuse'].includes(c.type))continue;
       if(c.type==='selfLoc' && !negative && !uncertain) { add({...c,loc:canonLoc(c.loc)});selfContext=true;continue; }
       if(['role','selfLoc','sawAt'].includes(c.type)) continue;
       if(negative && !['denyTogether','defend'].includes(c.type)) continue;
@@ -2773,9 +2839,10 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     if(!uncertain) {
       const roleRe=new RegExp(`(?:我是|我就是|我的?身份(?:是|为)?|我(?:的)?职业(?:是|为)?|我(?:这把|这局)?拿(?:的)?(?:是)?|我玩的是|我这边是|我(?:这把|这局)?(?:跳|报|拍)(?:个|一个)?|我底牌(?:是)?|我(?:这把|这局)(?:是)?|I am|I'm)\\s*(?:一个|个|一张|张|一只|只|the |a )?\\s*(${roleSrc})(?:牌)?(?:啊|呀|呢|哦|哈)?(?![A-Za-z\\u4e00-\\u9fff])`,'gi');
       if(!negative) for(const m of clause.matchAll(roleRe)) add({type:'role',role:canonicalRole(m[1])});
-      const deny=new RegExp(`(?:我不是|我并非|I'm not|I am not)\\s*(${roleSrc})(?![A-Za-z])`,'gi');
+      const deny=new RegExp(`(?:我(?:绝对|真的|肯定)?不是|我并非|^也?不是|I'm not|I am not)\\s*(?:腐化模式的)?(${roleSrc})(?![A-Za-z])`,'gi');
       for(const m of clause.matchAll(deny)) add({type:'roleDeny',role:canonicalRole(m[1])});
     }
+    if(dream)continue;
     // 投票意向、保人、验刀与技能线索只记录说法，不能直接证明阵营。
     if(!uncertain){
       const check=new RegExp(`^我(?:刚才|这轮|本轮)?(?:验了|验过|查了|验|查验)\\s*(${refSrc})\\s*(?:是|显示|结果是|结果)?\\s*(有刀|带刀|动过刀|杀过人|红的|红了|无刀|没刀|没动刀|没杀人|白的|白了)`,'g');
@@ -2785,7 +2852,7 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
       }
       if(/^(?:我|这轮|本轮|我这轮|我本轮)?(?:先|决定|选择)?(?:弃票|跳票|过票|不投票|不投了|不出人|先过)$/.test(clause))add({type:'vote',action:'弃票'});
       if(!negative){
-        const vote=new RegExp(`^(?:我|这轮|本轮|我这轮|我本轮)?(?:建议|决定|选择|先|要|想)?(?:归票|投票给|投给|投|票|出)\\s*(${refSrc})$`,'i');
+        const vote=new RegExp(`^(?:我|这轮|本轮|我这轮|我本轮)?(?:刚刚|刚才)?(?:建议|决定|选择|先|要|想)?(?:归票|投票给|投给|投了|投|票|出)\\s*(${refSrc})$`,'i');
         const voted=clause.match(vote);if(voted){const p=resolveRef(voted[1]);if(p)add({type:'vote',targetId:p.id,action:'投票'});}
         const clear=new RegExp(`我(?:可以|能)?(?:保|认下|认)\\s*(${refSrc})(?:\\s*(?:好人|金水))?|我给\\s*(${refSrc})\\s*(?:金水|好人)|(${refSrc})\\s*(?:是|我认)?(?:金水|好人|铁好人)`,'g');
         for(const m of clause.matchAll(clear)){const p=resolveRef(m[1]||m[2]||m[3]);if(p&&p.id!==speakerId)add({type:'clear',targetId:p.id});}
@@ -2803,7 +2870,7 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
         if(/我(?:刚才|刚刚)?(?:钻|跳|进|出)(?:了)?(?:管道|通风口|通风井)/.test(clause))add({type:'vent',targetId:speakerId,speculative:false});
       }
     }
-    if(negative || uncertain) continue;
+    if(negative || uncertain || dream) continue;
     // 路线按文字顺序保留；多个位置本身不增加嫌疑。
     const selfRe=new RegExp(`(?:我(?:们|和[^，。]{1,12})?(?:整轮|全程|一直|刚才|刚刚|现在|当时|都|就|先|后来|报警时|开会前)*\\s*(?:在|到了|去了|到|从|待在|守在)|I(?: am|'m| was)? (?:in|at))\\s*(${locSrc})`,'gi');
     let own=false,routeTail=clause;
@@ -2926,6 +2993,7 @@ function analyzeAll() {
     });
   });
   byType('roleDeny').forEach(d=>{
+    if(GENERIC_ROLES.includes(d.role))return;
     const old=roleClaims.find(c=>c.speakerId===d.speakerId && c.role===d.role);
     if(!old)return;
     addScore(d.speakerId,18,`否认曾自报身份：${d.role}`);
@@ -3137,6 +3205,11 @@ function analyzeAll() {
     const rule=clueTypes[c.type];if(!rule)return;
     addEv({key:`clue:${c.type}:${c.meeting}:${c.speakerId}:${c.targetId||''}:${c.victimId||''}:${c.role||''}:${c.outcome||''}:${c.action||''}`,type:rule[0],title:rule[1](c),detail:rule[2],severity:'low',informational:true,playerIds:[c.speakerId,c.targetId,c.victimId],quotes:[quote(c)],meeting:c.meeting});
   });
+  state.speeches.forEach(sp=>{
+    RULE_REFERENCES.filter(r=>r.match && (!r.map || r.map===(sp.mapId||state.settings.mapId)) && r.match.test(sp.text)).forEach(r=>{
+      addEv({key:`reference:${sp.id}:${r.id}`,type:'规则参考',title:`${RULE_SOURCES[r.source][0]} · ${r.roles.join(' / ')||'地图机制'}`,detail:r.text+' 这是原话涉及的规则参考，未确认该事件发生或该职业在场；不计入嫌疑分。',severity:'low',informational:true,playerIds:[sp.playerId],quotes:[{speakerId:sp.playerId,text:sp.text,meeting:sp.meeting,speechId:sp.id}],meeting:sp.meeting});
+    });
+  });
 
   // 10. 指控网络
   const accusersByTarget = new Map();
@@ -3340,6 +3413,7 @@ function openRoleModal(id) {
   const groups=[...ROLE_GROUPS,['其他 / 自定义',roleNames().filter(r=>!grouped.has(r))]];
   $('#rolePreset').innerHTML='<option value="">选择职业 / 清除标记</option>'+groups.filter(g=>g[1].length).map(([label,roles])=>`<optgroup label="${esc(label)}">${roles.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</optgroup>`).join('');
   $('#rolePreset').value=canonicalRole($('#roleInput').value);
+  renderRoleReference();
   openModal('roleModal');
 }
 
@@ -3434,6 +3508,7 @@ function renderMap() {
   $('#mapBoard').innerHTML=renderFloorplan(tracking);
   $('#mapRoomDetails').innerHTML='';
   $('#mapAttribution').innerHTML=FLOORPLANS[map.id]?'房间轮廓重绘 · 非官方原图 · 参考 <a href="https://gamerjournalist.com/all-maps-in-goose-goose-duck/" target="_blank" rel="noopener noreferrer">游戏地图截图（2023）↗</a> · 游戏更新可能改变布局。':'已覆盖 7 张常用地图；当前地图暂无底图。';
+  $('#mapReference').innerHTML=`<p>${esc(MAP_REFERENCE_NOTES[map.id])}</p>`+referenceCards(RULE_REFERENCES.filter(r=>r.map===map.id))+'<p>本批截至国际服 v4.13；没有用户房间配置截图，不自动禁选职业或推断本局职业池。</p>';
   $('#mapReplay').max=all.length;$('#mapReplay').value=claims.length;
   $('#mapPrev').disabled=!claims.length;$('#mapNext').disabled=claims.length>=all.length;
   $('#mapReplayLabel').textContent=mapCursor===null?`跟随最新 · ${all.length} 条报点`:`回放 ${claims.length} / ${all.length} · 只显示截至此处的信息`;
@@ -4675,9 +4750,9 @@ function bindEvents() {
     state.settings.customLocations[state.settings.mapId]=locations;
     save();renderAll();toast('地点已保存，历史发言已重新解析','success');
   });
-  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';$('#rolePreset').value=canonicalRole($('#roleInput').value);});
-  $('#rolePreset').addEventListener('change',e=>{$('#roleInput').value=e.target.value;});
-  $('#roleInput').addEventListener('input',e=>{$('#rolePreset').value=canonicalRole(e.target.value);});
+  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';$('#rolePreset').value=canonicalRole($('#roleInput').value);renderRoleReference();});
+  $('#rolePreset').addEventListener('change',e=>{$('#roleInput').value=e.target.value;renderRoleReference();});
+  $('#roleInput').addEventListener('input',e=>{$('#rolePreset').value=canonicalRole(e.target.value);renderRoleReference();});
   $('#saveRoleBtn').addEventListener('click',()=>{
     if(saveRoleNote($('#rolePlayer').value,$('#roleInput').value))closeModal('roleModal');
   });

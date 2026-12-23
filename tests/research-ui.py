@@ -1,0 +1,56 @@
+"""隔离浏览器验证：GGD_TEST_URL 可指向本地前端，需安装 Playwright。"""
+import asyncio
+import os
+from playwright.async_api import async_playwright
+
+
+async def main():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(channel='chrome', headless=True)
+        for width in (1440, 390, 320):
+            context = await browser.new_context(viewport={'width': width, 'height': 900})
+            page = await context.new_page()
+            errors = []
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            await page.goto(os.environ.get('GGD_TEST_URL', 'http://localhost:8774/'))
+
+            async def tab(name):
+                if width < 768:
+                    await page.locator(f'#mobileTabs [data-tab="{name}"]').click()
+
+            await tab('players')
+            await page.locator('[data-role-player]').first.click()
+            assert await page.locator('#rolePreset option').count() == 84
+            await page.locator('#rolePreset').select_option('剑士')
+            assert '首次触碰' in await page.locator('#roleReference').inner_text()
+            assert '1840944183774560' in await page.locator('#roleReference a').get_attribute('href')
+            await page.locator('#rolePreset').select_option('观察手')
+            assert '待' in await page.locator('#roleReference').inner_text()
+            await page.locator('#roleInput').fill('Wereduck')
+            assert 'Trick or Treat' in await page.locator('#roleReference').inner_text()
+            await page.locator('#saveRoleBtn').click()
+            assert '标记：狼鸭' in await page.locator('#playersGrid').inner_text()
+            await page.reload()
+            await tab('players')
+            assert '标记：狼鸭' in await page.locator('#playersGrid').inner_text()
+            await tab('map')
+            assert await page.locator('#mapSelect option').count() == 14
+            await page.locator('#mapSelect').select_option('upstairs')
+            await page.get_by_text('地图机制与资料状态', exact=True).click()
+            assert '人数阈值' in await page.locator('#mapReference').inner_text()
+            assert '暂无底图' in await page.locator('#mapAttribution').inner_text()
+            assert not await page.evaluate('document.documentElement.scrollWidth > innerWidth')
+            await tab('live')
+            await page.locator('#manualInput').fill('地狱火和冲锋骑士')
+            await page.locator('#manualInput').press('Enter')
+            await tab('analysis')
+            assert '规则参考' in await page.locator('#evidenceList').inner_text()
+            assert '不计入嫌疑分' in await page.locator('#evidenceList').inner_text()
+            assert not await page.evaluate('document.documentElement.scrollWidth > innerWidth')
+            assert not errors, errors
+            await context.close()
+            print(f'PASS {width}px: 83职业/14地图、来源、别名保存刷新、地图资料、规则提示、无溢出与页面错误')
+        await browser.close()
+
+
+asyncio.run(main())
