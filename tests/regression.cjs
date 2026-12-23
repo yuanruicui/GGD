@@ -418,6 +418,24 @@ test('云端地址拒绝明文远端和内嵌凭据，热词包含本局自定�
   const words=t.cloudHotwords();assert(words.includes('淼淼'));assert(words.includes('测试职业'));assert(words.includes('侧厅'));assert.equal(new Set(words).size,words.length);
 });
 const cloudStub=()=>({round:t.state.meeting,confirmed:new Set(),speakers:new Map()});
+test('鹅鸭杀热词覆盖职业、口语术语和本轮地图别称，玩家昵称优先',()=>{
+  t.state.players.forEach((p,i)=>p.name='昵称'+i);
+  let words=t.cloudHotwords();
+  assert.equal(words.slice(0,8).join(','),t.state.players.map(p=>p.name).join(','));
+  for(const word of ['鹅鸭杀','加拿大鹅','殡仪员','鹈鹕','呆呆鸟','秃鹫','工程师','身份窃贼','过麦','报点','对跳','面刀','双刀','拉铃','吃尸体','跳管道','弃票','抗推','变形鸭','食堂','阳光房'])assert(words.includes(word),word);
+  t.setMap('mothergoose');words=t.cloudHotwords();
+  for(const word of ['电力室','电房','电气室','机房','工程师'])assert(words.includes(word),word);
+  assert(!words.includes('阳光房'));
+});
+test('大量自定义热词去重、过滤空值及超长别名，仍符合后端160词限制',()=>{
+  t.state.players[0].name='过麦';t.state.players[1].name='淼淼';
+  t.state.settings.customRoles=Array.from({length:80},(_,i)=>'自定义职业'+i);
+  t.state.settings.customLocations.mallard=[{name:'侧厅',aliases:['','别'.repeat(31),'侧厅别称']}];
+  const words=t.cloudHotwords();
+  assert.equal(words[0],'过麦');assert.equal(words[1],'淼淼');assert(words.includes('侧厅别称'));
+  assert.equal(words.length,160);assert.equal(new Set(words).size,words.length);
+  assert(words.every(x=>x.length>0&&x.length<=30));assert(words.includes('报点'));
+});
 test('云端只写确认句；全量重发不重复记账或重复过麦',()=>{
   const s=cloudStub();t.setCloud(s);
   t.applyCloudResult(s,[{text:'我在厨房',start_time:0,end_time:500,definite:false}]);assert.equal(t.state.speeches.length,0);

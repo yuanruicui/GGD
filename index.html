@@ -1686,9 +1686,22 @@ function speechSupported() {
 }
 
 let cloudSession=null;
+// 只提示语音模型，不把口语叫法强行替换为职业或改写玩家原话。
+const GGD_SPEECH_TERMS=['鹅鸭杀','好人鹅','坏人鸭','中立','大白鹅','白板鹅','带刀好人',
+  '过麦','报身份','报点','对跳','互保','单走','抱团','面刀','双刀','连刀','刀人','刀冷却',
+  '报警','拉铃','拍铃','报尸','吃尸体','吞人','吐人','钻管道','跳管道','关灯','修灯',
+  '破坏任务','做任务','任务条','投票','弃票','归票','抗推','变形鸭','隐身鸭','炸弹鸭','呆呆'];
 function cloudHotwords() {
   const names=state.players.map(p=>p.name.trim()).filter(n=>n&&!/^\d+号$/.test(n));
-  return [...new Set([...names,...state.settings.customRoles,...locationEntries(state.settings.mapId).map(x=>x.name),...roleNames(),'过麦'])].slice(0,140);
+  const locations=locationEntries(state.settings.mapId);
+  const currentNames=new Set([...(MAPS.find(m=>m.id===state.settings.mapId)?.rooms||[]),
+    ...(state.settings.customLocations[state.settings.mapId]||[]).map(x=>x.name)]);
+  const chineseAliases=aliases=>aliases.filter(x=>/[\u3400-\u9fff]/.test(x));
+  const currentRooms=locations.filter(x=>currentNames.has(x.name)).flatMap(x=>[x.name,...chineseAliases(x.aliases)]);
+  const roleAliases=Object.values(ROLE_ALIASES).flatMap(chineseAliases);
+  return [...new Set([...names,...GGD_SPEECH_TERMS,...state.settings.customRoles,...currentRooms,
+    ...roleNames(),...roleAliases,...locations.flatMap(x=>[x.name,...chineseAliases(x.aliases)])]
+    .map(x=>x.trim()).filter(x=>x.length>0&&x.length<=30))].slice(0,160);
 }
 function cloudSocketUrl(value) {
   const url=new URL(value||location.origin);
