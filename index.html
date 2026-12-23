@@ -1069,7 +1069,7 @@ summary{cursor:pointer}
       <div class="field">
         <label>每行一个名字，可带座位号</label>
         <textarea id="rosterInput" placeholder="1 阿明&#10;2 小七&#10;3 老王&#10;阿凯&#10;糖糖"></textarea>
-        <div class="tip">支持「1 阿明」「1号 阿明」「阿明」三种写法；空行会跳过。</div>
+        <div class="tip">可按行填写，也可用「2号：小七」指定席位。中间空行保留空位；单独的「11」会作为昵称。</div>
       </div>
     </div>
     <div class="modal-foot">
@@ -1664,7 +1664,8 @@ function buildPlayers(count) {
 
 function setPlayerCount(n) {
   n = clamp(parseInt(n, 10) || 8, 4, 16);
-  if (state.speeches.length && !confirm('调整人数会清空本局发言与轮次，确定继续？')) {
+  if (n===state.players.length)return;
+  if ((state.speeches.length || state.roleNotes.length || state.everStarted) && !confirm('调整人数会清空本局发言、职业笔记与轮次，确定继续？')) {
     $('#playerCount').value = state.players.length;
     return;
   }
@@ -1856,14 +1857,13 @@ function beginRename(id) {
 }
 
 function applyRosterNames(names) {
-  const list = names.map(s => String(s || '').trim()).filter(Boolean).slice(0, 16);
-  if (!list.length) { toast('没有解析到名字', 'warn'); return; }
-  if (list.length !== state.players.length && state.speeches.length) {
+  if (!names.length) { toast('没有解析到名单', 'warn'); return false; }
+  if (names.length !== state.players.length && state.speeches.length) {
     toast('名单数量和当前人数不一致，未修改', 'warn');
-    return;
+    return false;
   }
-  if (list.length > state.players.length) {
-    const add = list.length - state.players.length;
+  if (names.length > state.players.length) {
+    const add = names.length - state.players.length;
     for (let i = 0; i < add; i++) {
       state.players.push({
         id: uid() + '_' + i,
@@ -1875,19 +1875,24 @@ function applyRosterNames(names) {
     }
     $('#playerCount').value = state.players.length;
   }
-  list.forEach((name, i) => { if (state.players[i]) state.players[i].name = name.slice(0, 10); });
+  names.forEach((name, i) => {state.players[i].name = name.slice(0, 30);});
   save();
   renderAll();
-  toast(`已填入 ${list.length} 个名字`, 'success');
+  toast('名单已更新', 'success');
+  return true;
 }
 
 function parseRosterText(text) {
-  return String(text || '')
-    .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(Boolean)
-    .map(line => line.replace(/^\d{1,2}\s*号?\s*[.、,)）:：-]?\s*/, '').trim())
-    .filter(Boolean);
+  const lines=String(text||'').trimEnd().split(/\r?\n/),names=[];
+  if(!lines.some(l=>l.trim()))return names;
+  let next=0;
+  for(const line of lines){
+    const raw=line.trim(),m=raw.match(/^(\d{1,2})(?:\s*号\s*[.、,)）:：-]?\s*|\s*[.、,)）:：-]\s*|\s+)(.*)$/);
+    const index=m?Number(m[1])-1:next;
+    if(index<0 || index>=16 || index in names)throw Error('席位号重复或超出 1–16，请核对名单');
+    names[index]=m?m[2]:raw;next=index+1;
+  }
+  return names;
 }
 
 // ==================== Toast ====================
@@ -2883,7 +2888,7 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     if(!uncertain) {
       const roleRe=new RegExp(`(?:我是|我就是|我的?身份(?:是|为)?|我(?:的)?职业(?:是|为)?|我(?:这把|这局)?拿(?:的)?(?:是)?|我玩的是|我这边是|我(?:这把|这局)?(?:跳|报|拍)(?:个|一个)?|我底牌(?:是)?|我(?:这把|这局)(?:是)?|I am|I'm)\\s*(?:一个|个|一张|张|一只|只|the |a )?\\s*(${roleSrc})(?:牌)?(?:啊|呀|呢|哦|哈)?(?![A-Za-z\\u4e00-\\u9fff])`,'gi');
       if(!negative) for(const m of clause.matchAll(roleRe)) add({type:'role',role:canonicalRole(m[1])});
-      const deny=new RegExp(`(?:我(?:绝对|真的|肯定)?不是|我并非|^也?不是|I'm not|I am not)\\s*(?:腐化模式的)?(${roleSrc})(?![A-Za-z])`,'gi');
+      const deny=new RegExp(`^(?:我(?:绝对|真的|肯定)?不是|我并非|也?不是|I'm not|I am not)\\s*(?:腐化模式的)?(${roleSrc})(?:牌)?(?:啊|呀|呢|哦|哈)?[.！!]*$`,'gi');
       for(const m of clause.matchAll(deny)) add({type:'roleDeny',role:canonicalRole(m[1])});
     }
     if(dream)continue;
@@ -4035,25 +4040,26 @@ try {
   }
 } catch (e) { /* ignore */ }
 
-function persistHistory() {
+function persistHistory(next) {
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 30)));
+    const records=next.slice(0,30);
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(records));
+    history=records;
+    return true;
   } catch (e) {
     toast('历史记录保存失败，可能空间不足', 'warn');
+    return false;
   }
 }
 
 function archiveGame() {
-  if (!state.speeches.length) return;
-  if (state.players.some(p => String(p.id).startsWith('demo_'))) return;
-  if(history.some(h=>h.speeches?.length===state.speeches.length && h.speeches?.at(-1)?.id===state.speeches.at(-1)?.id)) return;
+  if (!state.speeches.length && !state.roleNotes.length) return true;
+  if (state.players.some(p => String(p.id).startsWith('demo_'))) return true;
   const top = (analysis.ranked || [])
     .filter(x => x.score > 0)
     .slice(0, 3)
     .map(x => ({ name: displayName(x.p), score: x.score }));
-  history.unshift({
-    id: uid(),
-    date: Date.now(),
+  const snapshot={
     players: state.players.map(p => ({ ...p })),
     meetingCount: state.meeting,
     speechCount: state.speeches.length,
@@ -4061,9 +4067,11 @@ function archiveGame() {
     speeches: state.speeches.map(s=>({...s})),
     settings: JSON.parse(JSON.stringify(state.settings)),
     roleNotes: state.roleNotes.map(n=>({...n}))
-  });
-  history = history.slice(0, 30);
-  persistHistory();
+  };
+  if(history.some(({id,date,...saved})=>saved.speechCount===snapshot.speechCount &&
+    saved.speeches?.at(-1)?.id===snapshot.speeches.at(-1)?.id &&
+    JSON.stringify(saved)===JSON.stringify(snapshot)))return true;
+  return persistHistory([{id:uid(),date:Date.now(),...snapshot},...history]);
 }
 
 function renderHistory() {
@@ -4095,8 +4103,7 @@ function renderHistory() {
 }
 
 function deleteHistory(id) {
-  history = history.filter(x => x.id !== id);
-  persistHistory();
+  if(!persistHistory(history.filter(x => x.id !== id)))return;
   renderHistory();
   toast('已删除该记录', 'info', 1500);
 }
@@ -4176,11 +4183,15 @@ async function importCurrentGame(file) {
 
 function newGame() {
   const isDemo = state.players.some(p => String(p.id).startsWith('demo_'));
-  if (state.speeches.length) {
+  if (state.speeches.length || state.roleNotes.length) {
     const ok = confirm(isDemo ? '演示记录不会保存，确定开始新一局？' : '结束本局并归档到对局记录？');
     if (!ok) return;
   }
-  archiveGame();
+  if(!archiveGame()){
+    openHistoryModal();
+    toast('本局已保留。请先导出本局，或清理旧记录后重试。','warn',5500);
+    return;
+  }
   state.turnOrder=[];$('#turnInput').value='';
   mapCursor=null;mapRound='current';mapPlayer='';
   stopMic(true);
@@ -4206,7 +4217,7 @@ function openModal(id) { $('#' + id).classList.add('open'); }
 function closeModal(id) { if(id==='ocrModal')invalidateOcr();$('#' + id).classList.remove('open'); }
 
 function openRosterModal() {
-  $('#rosterInput').value = state.players.map(p => p.name.trim()).filter(Boolean).join('\n');
+  $('#rosterInput').value = state.players.some(p=>p.name)?state.players.map(p=>`${p.seat}号：${p.name}`).join('\n'):'';
   openModal('rosterModal');
 }
 
@@ -4930,10 +4941,9 @@ function bindEvents() {
 
   $('#rosterBtn').addEventListener('click', openRosterModal);
   $('#applyRosterBtn').addEventListener('click', () => {
-    const names = parseRosterText($('#rosterInput').value);
-    if (!names.length) { toast('没有解析到名字', 'warn'); return; }
-    applyRosterNames(names);
-    closeModal('rosterModal');
+    let names;
+    try {names=parseRosterText($('#rosterInput').value);} catch(e){toast(e.message,'warn');return;}
+    if(applyRosterNames(names))closeModal('rosterModal');
   });
   $('#importBtn').addEventListener('click', openImportModal);
   $('#applyImportBtn').addEventListener('click', () => {
@@ -4954,8 +4964,7 @@ function bindEvents() {
   $('#clearHistoryBtn').addEventListener('click', () => {
     if (!history.length) return;
     if (!confirm('确定清空全部对局记录？')) return;
-    history = [];
-    persistHistory();
+    if(!persistHistory([]))return;
     renderHistory();
     toast('已清空对局记录', 'info');
   });

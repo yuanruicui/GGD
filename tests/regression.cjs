@@ -15,7 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
- saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,
+ saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,openRosterModal,applyRosterNames,parseRosterText,setPlayerCount,
  readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
@@ -26,6 +26,45 @@ const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
 const research=fs.readFileSync(path.join(__dirname,'../docs/research-v4.13/04_话术与情景.md'),'utf8');
+test('归档写满时当前局仍可恢复；腾出空间后重试才清局',()=>{
+  say(1,'我是警长');t.saveRoleNote(t.state.players[1].id,'工程师');
+  const saved=storage.get('ggd_copilot_state_v3'),oldWrite=ctx.localStorage.setItem;
+  try {
+    ctx.localStorage.setItem=(k,v)=>{if(k==='ggd_copilot_history_v1')throw Error('空间不足');oldWrite(k,v);};
+    t.newGame();assert.equal(t.state.speeches.length,1);assert.equal(t.history.length,0);
+    assert.equal(storage.get('ggd_copilot_state_v3'),saved);t.loadState();assert.equal(t.state.roleNotes[0].role,'工程师');
+  } finally {ctx.localStorage.setItem=oldWrite;}
+  t.newGame();assert.equal(t.state.speeches.length,0);
+  const records=JSON.parse(storage.get('ggd_copilot_history_v1'));assert.equal(records.length,1);
+  assert.equal(records[0].speeches[0].text,'我是警长');assert.equal(records[0].roleNotes[0].role,'工程师');
+});
+test('只有职业笔记的新局也归档，改过笔记的快照不误去重',()=>{
+  t.saveRoleNote(t.state.players[0].id,'警长');t.archiveGame();t.archiveGame();assert.equal(t.history.length,1);
+  t.saveRoleNote(t.state.players[0].id,'侦探');t.newGame();assert.equal(t.history.length,2);assert.equal(t.history[0].roleNotes[0].role,'侦探');
+});
+test('批量名单保留空席和数字昵称，已有发言的编号归属不动',()=>{
+  const ids=t.state.players.map(p=>p.id);t.state.players[1].name='小七';t.state.players[3].name='11';say(2,'我在厨房');
+  t.openRosterModal();assert(t.applyRosterNames(t.parseRosterText(elements.get('#rosterInput').value)));
+  assert.equal(t.state.players.map(p=>p.name).join('|'),'|小七||11||||');assert.equal(t.state.speeches[0].playerId,ids[1]);
+  assert.equal(t.state.players.map(p=>p.id).join(','),ids.join(','));
+  assert.equal(t.parseRosterText('阿明\n11\n小七\n\n007').join('|'),'阿明|11|小七||007');
+  assert.throws(()=>t.parseRosterText('1 小七\n1号：阿明'));assert.throws(()=>t.parseRosterText('17号：阿明'));
+  t.reset();t.applyRosterNames(t.parseRosterText('3号：007\n1 阿明'));assert.equal(t.state.players.slice(0,3).map(p=>p.name).join('|'),'阿明||007');
+});
+test('零发言有职业笔记时取消改人数保留原席位，确认后才重置',()=>{
+  const id=t.state.players[0].id;t.saveRoleNote(id,'警长');let prompts=0;const old=ctx.confirm;
+  try {
+    ctx.confirm=()=>{prompts++;return false;};t.setPlayerCount(9);
+    assert.equal(prompts,1);assert.equal(t.state.players.length,8);assert.equal(t.state.roleNotes[0].playerId,id);
+    ctx.confirm=()=>true;t.setPlayerCount(9);assert.equal(t.state.players.length,9);assert.equal(t.state.roleNotes.length,0);
+  } finally {ctx.confirm=old;}
+});
+test('否认开枪、归属和他人身份不当作否认自己职业',()=>{
+  say(1,'我是警长');
+  for(const text of ['不是警长开的枪','不是警长的刀','我不是警长的保镖','2号不是警长'])say(1,text);
+  assert(!t.analysis.claims.some(c=>c.type==='roleDeny'));assert.equal(t.analysis.scores.get(t.state.players[0].id),0);
+  say(1,'我绝对不是警长啊');assert(t.analysis.claims.some(c=>c.type==='roleDeny'&&c.role==='警长'));assert.equal(t.analysis.scores.get(t.state.players[0].id),18);
+});
 test('内置职业均支持拼音首字母和全拼，单字仅匹配职业名',()=>{
   for(const r of t.roleNames()){
     assert(Object.hasOwn(t.ROLE_PINYIN,r),r);
