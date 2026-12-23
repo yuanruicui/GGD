@@ -523,6 +523,9 @@ input,select,textarea{outline:none}
 .field textarea{min-height:150px;resize:vertical;line-height:1.65;font-family:var(--mono);font-size:12px}
 .field textarea:focus,.field input:focus,.field select:focus{border-color:rgba(94,234,212,.45)}
 .field .tip{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.5}
+#roleSearchResults{display:flex;flex-wrap:wrap;gap:6px;max-height:12rem;overflow:auto}
+#roleSearchResults:not(:empty),#roleBrowse{margin-top:6px}
+#roleSearchResults .btn{white-space:normal;overflow-wrap:anywhere}
 .field-row{display:flex;gap:10px}
 .field-row .field{flex:1}
 .ocr-preview{display:flex;flex-direction:column;gap:6px}
@@ -1300,7 +1303,9 @@ summary{cursor:pointer}
   <div class="modal-head"><h3>职业标记</h3><button class="btn sm ghost" data-close="roleModal" style="margin-left:auto">关闭</button></div>
   <div class="modal-body">
     <div class="field"><label for="rolePlayer">玩家</label><select id="rolePlayer"></select></div>
-    <div class="field"><label for="rolePreset">职业池</label><select id="rolePreset" aria-describedby="roleCatalogHint"></select><div class="tip" id="roleCatalogHint">按阵营查找；这是职业参考库，本局启用职业以房间设置为准。不同版本的名称和能力可能不同。</div></div>
+    <div class="field"><label for="roleSearch">查找职业</label><input id="roleSearch" type="text" autocomplete="off" placeholder="输入汉字、拼音或英文，如：警 / jnd" aria-controls="roleSearchResults"><div class="tip" id="roleSearchStatus" role="status"></div><div id="roleSearchResults"></div>
+      <div id="roleBrowse"><label for="rolePreset">全部职业 · 按阵营</label><select id="rolePreset" aria-describedby="roleCatalogHint"></select></div>
+      <div class="tip" id="roleCatalogHint">本局启用职业以房间设置为准。</div></div>
     <div class="field"><label for="roleInput">手动笔记（不会冒充玩家自报）</label><input type="text" class="role-note-input" id="roleInput" list="roleOptions" maxlength="30" placeholder="选择职业，或输入国际服新职业"><datalist id="roleOptions"></datalist></div>
     <p class="map-note">中英文职业名自动归一；自报身份随发言自动标记。手动标记单独保存，留空可清除该玩家笔记。</p>
     <div class="map-note" id="roleReference" aria-live="polite"></div>
@@ -1574,6 +1579,45 @@ function renderRoleReference() {
 }
 
 function roleNames() { return [...new Set([...ROLES,...state.settings.customRoles])]; }
+// 按词标音，避免“警长、占卜师、裁缝”等多音字被逐字转换错。
+const ROLE_PINYIN=Object.fromEntries(`
+鹅:e 鸭子:ya.zi 中立:zhong.li 加拿大鹅:jia.na.da.e 警长:jing.zhang 正义使者:zheng.yi.shi.zhe
+工程师:gong.cheng.shi 侦探:zhen.tan 殡仪员:bin.yi.yuan 通灵:tong.ling 肉汁:rou.zhi 观鸟者:guan.niao.zhe
+模仿者:mo.fang.zhe 保镖:bao.biao 网红:wang.hong 政治家:zheng.zhi.jia 锁匠:suo.jiang 冒险家:mao.xian.jia
+复仇者:fu.chou.zhe 星界行者:xing.jie.xing.zhe 跟踪者:gen.zong.zhe 生存主义者:sheng.cun.zhu.yi.zhe
+科学家:ke.xue.jia 说客:shuo.ke 士兵:shi.bing 街头小孩:jie.tou.xiao.hai 追踪者:zhui.zong.zhe
+占卜师:zhan.bu.shi 验尸官:yan.shi.guan 探测员:tan.ce.yuan 清醒梦者:qing.xing.meng.zhe 恋人:lian.ren
+食鸟鸭:shi.niao.ya 变形者:bian.xing.zhe 静语者:jing.yu.zhe 专业杀手:zhuan.ye.sha.shou 间谍:jian.die
+刺客:ci.ke 雇佣杀手:gu.yong.sha.shou 告密者:gao.mi.zhe 派对狂:pai.dui.kuang 爆炸王:bao.zha.wang
+身份窃贼:shen.fen.qie.zei 忍者:ren.zhe 殡葬者:bin.zang.zhe 隐身者:yin.shen.zhe 连环杀手:lian.huan.sha.shou
+术士:shu.shi 超能力者:chao.neng.li.zhe 传教士:chuan.jiao.shi 丘比特:qiu.bi.te 呆呆鸟:dai.dai.niao
+秃鹫:tu.jiu 鸽子:ge.zi 猎鹰:lie.ying 决斗呆呆鸟:jue.dou.dai.dai.niao 鹈鹕:ti.hu 渡鸦:du.ya
+布谷鸟:bu.gu.niao 喜鹊:xi.que 审判官:shen.pan.guan 圣徒:sheng.tu 恶魔猎手:e.mo.lie.shou
+裁缝:cai.feng 乌鸦:wu.ya 默剧演员:mo.ju.yan.yuan 小丑:xiao.chou 掠夺者:lue.duo.zhe 狙击手:ju.ji.shou
+巫医:wu.yi 迷路小鸭:mi.lu.xiao.ya 携带者:xie.dai.zhe 寄生虫:ji.sheng.chong 剑士:jian.shi 雄鹰:xiong.ying
+无人机:wu.ren.ji 大祭司:da.ji.si 入教者:ru.jiao.zhe 食罪者:shi.zui.zhe 狼鸭:lang.ya 迷彩鸭:mi.cai.ya
+观察手:guan.cha.shou 医师:yi.shi
+`.trim().split(/\s+/).map(pair=>pair.split(':')));
+function searchRoles(query) {
+  const norm=s=>s.normalize('NFKC').toLowerCase().replace(/[\s']/g,'');
+  const q=norm(query),singleHan=/^\p{Script=Han}$/u.test(q);
+  return roleNames().filter(name=>{
+    if(norm(name).includes(q))return true;
+    if(singleHan)return false;
+    const syllables=Object.hasOwn(ROLE_PINYIN,name)?ROLE_PINYIN[name].split('.'):[];
+    return syllables.join('').startsWith(q) || syllables.map(s=>s[0]).join('').startsWith(q)
+      || (ROLE_ALIASES[name]||[]).some(alias=>norm(alias).includes(q));
+  });
+}
+function renderRoleSearch() {
+  const query=$('#roleSearch').value.trim(),results=query?searchRoles(query):[];
+  $('#roleBrowse').hidden=!!query;
+  $('#roleSearchStatus').textContent=!query?'':results.length?`找到 ${results.length} 个职业，点选后可保存。`:'没有匹配职业，可换个词或在下方填写自定义名称。';
+  $('#roleSearchResults').innerHTML=results.map(r=>`<button type="button" class="btn sm" data-role-result="${esc(r)}">${esc(r)}</button>`).join('');
+}
+function resetRoleSearch() {
+  $('#roleSearch').value='';renderRoleSearch();
+}
 function canonicalRole(value) {
   const v = String(value).trim();
   return Object.keys(ROLE_ALIASES).find(k=> k===v || ROLE_ALIASES[k].some(a=>a.toLowerCase()===v.toLowerCase())) || v;
@@ -3550,6 +3594,7 @@ function openRoleModal(id) {
   const groups=[...ROLE_GROUPS,['其他 / 自定义',roleNames().filter(r=>!grouped.has(r))]];
   $('#rolePreset').innerHTML='<option value="">选择职业 / 清除标记</option>'+groups.filter(g=>g[1].length).map(([label,roles])=>`<optgroup label="${esc(label)}">${roles.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</optgroup>`).join('');
   $('#rolePreset').value=canonicalRole($('#roleInput').value);
+  resetRoleSearch();
   renderRoleReference();
   openModal('roleModal');
 }
@@ -4887,7 +4932,14 @@ function bindEvents() {
     state.settings.customLocations[state.settings.mapId]=locations;
     save();renderAll();toast('地点已保存，历史发言已重新解析','success');
   });
-  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';$('#rolePreset').value=canonicalRole($('#roleInput').value);renderRoleReference();});
+  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';$('#rolePreset').value=canonicalRole($('#roleInput').value);resetRoleSearch();renderRoleReference();});
+  $('#roleSearch').addEventListener('input',renderRoleSearch);
+  const pickRole=r=>{$('#roleInput').value=r;$('#rolePreset').value=r;resetRoleSearch();renderRoleReference();$('#saveRoleBtn').focus();};
+  $('#roleSearchResults').addEventListener('click',e=>{const b=e.target.closest('[data-role-result]');if(b)pickRole(b.dataset.roleResult);});
+  $('#roleSearch').addEventListener('keydown',e=>{
+    if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
+    const matches=$$('#roleSearchResults [data-role-result]');if(matches.length===1){e.preventDefault();pickRole(matches[0].dataset.roleResult);}
+  });
   $('#rolePreset').addEventListener('change',e=>{$('#roleInput').value=e.target.value;renderRoleReference();});
   $('#roleInput').addEventListener('input',e=>{$('#rolePreset').value=canonicalRole(e.target.value);renderRoleReference();});
   $('#saveRoleBtn').addEventListener('click',()=>{

@@ -15,7 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
- saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,
+ saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,
  readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
@@ -26,6 +26,18 @@ const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
 const research=fs.readFileSync(path.join(__dirname,'../docs/research-v4.13/04_话术与情景.md'),'utf8');
+test('内置职业均支持拼音首字母和全拼，单字仅匹配职业名',()=>{
+  for(const r of t.roleNames()){
+    assert(Object.hasOwn(t.ROLE_PINYIN,r),r);
+    const syllables=t.ROLE_PINYIN[r].split('.');assert.equal(syllables.length,[...r].length,r);
+    assert(t.searchRoles(syllables.map(s=>s[0]).join('')).includes(r),r);
+    assert(t.searchRoles(syllables.join('')).includes(r),r);
+  }
+  for(const [q,r] of [[' JND ','加拿大鹅'],['ＪＮＤ','加拿大鹅'],['jingzhang','警长'],['sheriff','警长'],['灵媒','通灵']])assert.equal(t.searchRoles(q).join(','),r);
+  assert.equal(t.searchRoles('警').join(','),'警长');
+  assert(t.searchRoles('鸭').every(r=>r.includes('鸭')));assert.equal(t.searchRoles('无此职业').length,0);
+  t.state.settings.customRoles=['特警队长'];assert.equal(t.searchRoles('警').join(','),'警长,特警队长');
+});
 const phraseRules=['standing','standing','standing','standing','standing','standing','linked','pod','linked','linked','lost','linked','magpie','cuckoo','dream','dream','gravy','cuckoo','corruption','manor','carnival','upstairs','upstairs','upstairs','dream','corruption'];
 for(const line of research.split('\n').filter(l=>/^\| T\d+ /.test(l))){
   const [,code,text]=line.split('|').map(x=>x.trim()),n=Number(code.slice(1));

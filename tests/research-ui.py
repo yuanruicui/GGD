@@ -21,6 +21,21 @@ async def main():
             await tab('players')
             await page.locator('[data-role-player]').first.click()
             assert await page.locator('#rolePreset option').count() == 84
+            search = page.locator('#roleSearch')
+            results = page.locator('#roleSearchResults button')
+            await search.fill('jnd')
+            assert await results.all_text_contents() == ['加拿大鹅']
+            await search.press('Enter')
+            assert await page.locator('#roleInput').input_value() == '加拿大鹅'
+            await search.fill('不存在的名称')
+            assert await results.count() == 0
+            assert '没有匹配' in await page.locator('#roleSearchStatus').inner_text()
+            assert await page.locator('#roleInput').input_value() == '加拿大鹅'
+            await search.fill('警')
+            assert await results.all_text_contents() == ['警长']
+            await results.click()
+            assert await page.locator('#roleInput').input_value() == '警长'
+            assert await page.locator('#rolePreset').is_visible()
             await page.locator('#rolePreset').select_option('剑士')
             assert '首次触碰' in await page.locator('#roleReference').inner_text()
             assert '1840944183774560' in await page.locator('#roleReference a').get_attribute('href')
