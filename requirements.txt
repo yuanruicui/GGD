@@ -1,2 +1,2 @@
--r requirements-asr.txt
+aiohttp==3.13.5
 wsproto==1.2.0
