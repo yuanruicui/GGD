@@ -508,13 +508,17 @@ input,select,textarea{outline:none}
 .field-row{display:flex;gap:10px}
 .field-row .field{flex:1}
 .ocr-preview{display:flex;flex-direction:column;gap:6px}
-.ocr-row{display:grid;grid-template-columns:28px minmax(80px,.9fr) minmax(80px,1fr);align-items:center;gap:6px}
+.ocr-row{display:grid;grid-template-columns:44px minmax(80px,.9fr) minmax(80px,1fr);align-items:center;gap:6px}
 .ocr-row canvas{width:100%;height:auto;background:var(--surface-2);border-radius:4px}
 .ocr-row span{width:34px;font-size:10px;color:var(--muted);font-family:var(--mono)}
 .ocr-row input{flex:1;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px}
 #ocrCanvas{width:100%;height:auto;background:#05070b;border:1px solid var(--line);border-radius:8px;margin-top:8px}
 .ocr-row input{min-width:0}
 .ocr-row small{grid-column:2/-1;color:var(--warn);font-size:10px}
+.ocr-self-settings{padding:12px;border:1px solid var(--line-strong);border-radius:8px;margin-bottom:14px}
+.ocr-self-settings .field-row{margin-bottom:8px}
+.ocr-me{color:var(--accent);font-family:inherit;font-size:10px;display:block}
+.ocr-self-source{font-size:12px;color:var(--accent)}
 .audio-options{margin:10px 0;color:var(--text-2);font-size:12px}
 .audio-options select{max-width:100%;background:var(--surface-2);padding:6px;border:1px solid var(--line);border-radius:6px}
 
@@ -994,6 +998,15 @@ input,select,textarea{outline:none}
       <button class="btn sm ghost modal-close" data-close="ocrModal">关闭</button>
     </div>
     <div class="modal-body">
+      <div class="ocr-self-settings">
+        <div class="field-row">
+          <div class="field"><label for="ocrSelfName">我的昵称（填写一次，本浏览器记住）</label><input id="ocrSelfName" type="text" maxlength="30" autocomplete="off" placeholder="例如：我的游戏昵称"></div>
+          <div class="field"><label for="ocrSelfSeat">我的固定席位</label><select id="ocrSelfSeat"><option value="0">自动补到末位，请核对</option></select></div>
+        </div>
+        <label class="switch"><input id="ocrIncludesSelf" type="checkbox"><span>截图已包含我（不再额外添加）</span></label>
+        <div class="tip">默认截图不含自己。修改席位只调整预览，点「填入玩家」后生效；按固定编号核对，拖动发言顺序不会改变席位。</div>
+        <div class="tip" id="ocrRosterSummary" role="status"></div>
+      </div>
       <div class="field-row">
         <div class="field">
           <label>截图</label>
@@ -3760,15 +3773,76 @@ function renderOcrPreview(results,regions=[]) {
     return;
   }
   wrap.innerHTML = results.map((result, i) => `
-    <div class="ocr-row"><span>#${i + 1}</span><div data-ocr-image="${i}"></div><input aria-label="${i+1}号昵称" type="text" value="${esc(result.text)}" data-ocr="${i}" maxlength="30" list="ocrChoices${i}"><datalist id="ocrChoices${i}">${result.candidates.map(c=>`<option value="${esc(c.text)}"></option>`).join('')}</datalist><small>${!result.text ? '空位或未识别，请对照原图' : result.candidates.length>1 ? '候选不一致，请对照左侧原字' : result.confidence<85 ? '字形不确定，请核对' : '请对照原字确认'}</small></div>
+    <div class="ocr-row"><span>#${i + 1}${result.isSelf?'<b class="ocr-me">我</b>':''}</span><div data-ocr-image="${i}">${result.isSelf&&result.sourceIndex===null?'<b class="ocr-self-source">本机昵称</b>':''}</div><input aria-label="${i+1}号昵称${result.isSelf?'（我）':''}" type="text" value="${esc(result.text)}" data-ocr="${i}" maxlength="30" list="ocrChoices${i}"><datalist id="ocrChoices${i}">${result.candidates.map(c=>`<option value="${esc(c.text)}"></option>`).join('')}</datalist><small>${result.isSelf?'我的昵称，请核对固定席位':!result.text ? '空位或未识别，请对照原图' : result.candidates.length>1 ? '候选不一致，请对照左侧原字' : result.confidence<85 ? '字形不确定，请核对' : '请对照原字确认'}</small></div>
   `).join('');
-  regions.forEach((region,i)=>{const crop=makeOcrCrop(region);crop.setAttribute('aria-label',`${i+1}号昵称原图`);$(`[data-ocr-image="${i}"]`,wrap).appendChild(crop);});
+  results.forEach((result,i)=>{const region=result.region||regions[i];if(!region)return;const crop=makeOcrCrop(region);crop.setAttribute('aria-label',`${i+1}号昵称原图`);$(`[data-ocr-image="${i}"]`,wrap).appendChild(crop);});
 }
 
 let pastedOcrFile = null;
 let ocrImage = null, ocrGeneration = 0, ocrWorker = null, ocrCards = [];
 let ocrRequest = null;
+const SELF_PROFILE_KEY='ggd_copilot_self_v1';
+let selfProfile={name:'',seat:0,included:false};
+let ocrRawResults=null,ocrPreviewRows=[],ocrRosterError='';
 const ocrControls=['ocrRows','ocrCols','ocrLeft','ocrTop','ocrRight','ocrBottom','ocrBandTop','ocrBandBottom'];
+
+function loadSelfProfile() {
+  selfProfile={name:'',seat:0,included:false};
+  try {
+    const raw=JSON.parse(localStorage.getItem(SELF_PROFILE_KEY)||'{}')||{};
+    selfProfile={name:typeof raw.name==='string'?raw.name.trim().slice(0,30):'',seat:Number.isInteger(raw.seat)&&raw.seat>=0&&raw.seat<=16?raw.seat:0,included:raw.included===true};
+  } catch(_) { /* 个人设置损坏不影响对局。 */ }
+}
+function saveSelfProfile() {
+  try { localStorage.setItem(SELF_PROFILE_KEY,JSON.stringify(selfProfile)); }
+  catch(_) { toast('浏览器未能保存我的昵称，本次仍可使用','warn'); }
+}
+function renderSelfSettings() {
+  $('#ocrSelfName').value=selfProfile.name;
+  $('#ocrIncludesSelf').checked=selfProfile.included;
+  $('#ocrSelfSeat').innerHTML=`<option value="0">${selfProfile.included?'请选择截图中我的席位':'自动补到末位，请核对'}</option>`+Array.from({length:16},(_,i)=>`<option value="${i+1}">${i+1} 号</option>`).join('');
+  $('#ocrSelfSeat').value=String(selfProfile.seat);
+}
+function composeOcrRoster(results,profile) {
+  const rows=results.map((r,i)=>({...r,text:r.text.trim(),sourceIndex:i,isSelf:false}));
+  if(!rows.length)return rows;
+  if(profile.included){
+    if(!Number.isInteger(profile.seat)||profile.seat<1||profile.seat>rows.length)throw Error('请按截图选择自己的固定席位，不会凭同名自动判断。');
+    const me=rows[profile.seat-1];me.isSelf=true;me.text=me.text||profile.name;
+    return rows;
+  }
+  if(!profile.name)return rows;
+  const occupied=rows.reduce((last,r,i)=>r.text?i+1:last,0);
+  if(!occupied)throw Error('尚未识别到其他玩家，请先补录预览中的昵称或重新识别。');
+  rows.length=occupied;
+  const seat=profile.seat||rows.length+1;
+  if(rows.length>=16)throw Error('截图已有 16 个席位，无法再补自己。请核对截图是否已包含我。');
+  if(!Number.isInteger(seat)||seat<1||seat>rows.length+1)throw Error(`本次最多 ${rows.length+1} 席，请重新选择我的席位。`);
+  rows.splice(seat-1,0,{text:profile.name,confidence:100,candidates:[],sourceIndex:null,isSelf:true});
+  return rows;
+}
+function refreshOcrRoster(askCount=false) {
+  if(!ocrRawResults)return;
+  ocrRosterError='';
+  try {
+    ocrPreviewRows=composeOcrRoster(ocrRawResults,selfProfile);
+    if(!selfProfile.included&&!selfProfile.name)ocrRosterError='请先填写我的昵称，或勾选“截图已包含我”并选择席位。';
+    if(selfProfile.included&&!ocrPreviewRows.find(r=>r.isSelf)?.text)ocrRosterError='我的席位没有昵称，请填写我的昵称或修正对应预览。';
+  } catch(e) {
+    ocrRosterError=e.message;
+    ocrPreviewRows=ocrRawResults.map((r,i)=>({...r,sourceIndex:i,isSelf:false}));
+  }
+  renderOcrPreview(ocrPreviewRows);
+  const rawCount=ocrRawResults.filter(r=>r.text.trim()).length,total=ocrPreviewRows.filter(r=>r.text.trim()).length;
+  const me=ocrPreviewRows.findIndex(r=>r.isSelf);
+  $('#ocrRosterSummary').textContent=ocrRosterError||(selfProfile.included?`截图已包含我，共 ${total} 个昵称；我在 ${me+1} 号席。`:`截图 ${rawCount} 个昵称 + 我 1 人 = ${total} 人；我在 ${me+1} 号席。`);
+  $('#applyOcrBtn').disabled=!!ocrRosterError||!total;
+  if(askCount&&!ocrRosterError&&total)confirmOcrPlayerCount(ocrPreviewRows.map(r=>r.text));
+}
+function setOcrResults(results,regions=[]) {
+  ocrRawResults=results.map((r,i)=>({...r,region:regions[i]}));
+  refreshOcrRoster(true);
+}
 
 function nativeOcrAvailable() {
   return ['127.0.0.1','localhost'].includes(location.hostname) && document.querySelector('meta[name="ggd-local-ocr"]')?.content==='apple-vision';
@@ -3843,6 +3917,7 @@ function selectedOcrRegions(width,height) {
 }
 function invalidateOcr() {
   ocrGeneration++;
+  ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';$('#ocrRosterSummary').textContent='';
   if(ocrRequest){ocrRequest.abort();ocrRequest=null;}
   if(ocrWorker){ocrWorker.terminate();ocrWorker=null;}
   $('#ocrPreview').innerHTML='';$('#applyOcrBtn').disabled=true;$('#runOcrBtn').disabled=false;
@@ -3936,7 +4011,7 @@ async function runOcr() {
       if(!response.ok)throw Error(data.error||'本机识别失败');
       if(data.width!==width||data.height!==height)throw Error('图片尺寸校验失败，请重新选择截图');
       const results=nativeOcrResults(data.lines,regions,width,height);
-      renderOcrPreview(results,regions);confirmOcrPlayerCount(results.map(r=>r.text));$('#applyOcrBtn').disabled=false;
+      setOcrResults(results,regions);
       status.textContent=`本机高精度识别完成：${results.filter(r=>r.text).length} 个昵称 / ${regions.length} 个位置。请对照原字确认后填入。`;
       return;
     }
@@ -3967,9 +4042,7 @@ async function runOcr() {
       candidates.sort((a,b)=>b.confidence-a.confidence);
       results.push({text:candidates[0]?.text||'',confidence:candidates[0]?.confidence||0,candidates});
     }
-    renderOcrPreview(results,regions);
-    confirmOcrPlayerCount(results.map(r=>r.text));
-    $('#applyOcrBtn').disabled=false;
+    setOcrResults(results,regions);
     status.textContent=`已逐席识别 ${results.length} 格。候选分数不是准确率；多行可点输入框选昵称，请逐席核对。`;
   } catch (e) {
     if(generation===ocrGeneration){status.textContent=e.message || '识别失败，请检查图片或网络';toast('识别失败，请查看提示','warn');}
@@ -3986,7 +4059,7 @@ function confirmOcrPlayerCount(names) {
   if(required<=state.players.length)return true;
   const count=names.filter(name=>name.trim()).length;
   const gaps=required-count;
-  const detail=gaps?`识别到 ${count} 个昵称，分布至第 ${required} 席；中间 ${gaps} 个空位会保留，避免名字错位。`:`截图识别到 ${count} 个昵称。`;
+  const detail=gaps?`预览共 ${count} 个昵称，分布至第 ${required} 席；中间 ${gaps} 个空位会保留，避免名字错位。`:`当前预览共 ${count} 个昵称。`;
   if(!confirm(`当前房间设置为 ${state.players.length} 人，${detail}\n\n是否调整为 ${required} 人？\n已有发言、身份、地图记录和玩家编号会保留；确认后仍可核对名字再填入。`))return false;
   state.players.push(...buildPlayers(required).slice(state.players.length));
   $('#playerCount').value=String(required);
@@ -3996,6 +4069,7 @@ function confirmOcrPlayerCount(names) {
 }
 
 function applyOcrNames() {
+  if(ocrRosterError){toast(ocrRosterError,'warn');return;}
   const inputs = $$('#ocrPreview input');
   const names = inputs.map(i => i.value.trim());
   if (!names.some(Boolean)) { toast('没有可填入的名字', 'warn'); return; }
@@ -4031,6 +4105,17 @@ function fallbackCopy(text) {
 // ==================== 绑定与启动 ====================
 function bindEvents() {
   bindPlayerOrderDrag();
+  $('#ocrSelfName').addEventListener('input',e=>{selfProfile.name=e.target.value.trim().slice(0,30);saveSelfProfile();refreshOcrRoster();});
+  $('#ocrSelfSeat').addEventListener('change',e=>{selfProfile.seat=Number(e.target.value);saveSelfProfile();refreshOcrRoster();});
+  $('#ocrIncludesSelf').addEventListener('change',e=>{selfProfile.included=e.target.checked;saveSelfProfile();renderSelfSettings();refreshOcrRoster();});
+  $('#ocrPreview').addEventListener('input',e=>{
+    const input=e.target.closest('input[data-ocr]');if(!input)return;
+    const row=ocrPreviewRows[Number(input.dataset.ocr)];if(!row)return;
+    row.text=input.value.trim().slice(0,30);
+    if(row.sourceIndex!==null&&ocrRawResults)ocrRawResults[row.sourceIndex].text=row.text;
+    if(row.isSelf){selfProfile.name=row.text;$('#ocrSelfName').value=row.text;saveSelfProfile();}
+  });
+  $('#ocrPreview').addEventListener('change',e=>{if(e.target.closest('input[data-ocr]'))refreshOcrRoster();});
   $('#audioSource').addEventListener('change',e=>{stopMic(true);state.settings.audioSource=e.target.value;save();renderRecorder();});
   $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);if(audioSession)audioSession.gain.gain.setTargetAtTime(state.settings.audioGain,audioSession.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
   $('#ocrLayout').addEventListener('change',()=>{invalidateOcr();renderOcrGrid();});
@@ -4212,6 +4297,7 @@ function bindEvents() {
     closeModal('importModal');
   });
   $('#ocrBtn').addEventListener('click', () => {
+    renderSelfSettings();
     $('#ocrEngineHint').textContent=nativeOcrAvailable()?'本机高精度 OCR · 截图只在这台 Mac 上处理':'浏览器识别 · Mac 可通过「启动高精度版.command」获得更准确的昵称结果';
     $('#ocrStatus').textContent = '首次识别需联网加载 OCR 库。';
     openModal('ocrModal');
@@ -4276,6 +4362,7 @@ function bindEvents() {
 
 function init() {
   loadState();
+  loadSelfProfile();renderSelfSettings();
   if (!state.players.length) {
     state.players = buildPlayers(8);
     state.activeSpeakerId = state.players[0].id;

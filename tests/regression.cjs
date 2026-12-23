@@ -11,12 +11,13 @@ const ctx={console,document,navigator:{},location:{hash:''},confirm:()=>true,Blo
   localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},SpeechRecognition:SR};
 ctx.window=ctx;ctx.matchMedia=()=>({matches:false});ctx.scrollTo=()=>{};
 const inject=`window.TEST={
- reset(){state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();renderAll();},
+ reset(){state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,
- setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession}
+ setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},
+ composeOcrRoster,setOcrResults,loadSelfProfile,saveSelfProfile,refreshOcrRoster,get selfProfile(){return selfProfile},setSelfProfile(p){selfProfile=p},get ocrRows(){return ocrPreviewRows},get ocrRawResults(){return ocrRawResults}
 };`;
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../floorplans.js'),'utf8'),ctx);vm.runInContext(script.replace('document.addEventListener(\'DOMContentLoaded\', init);',inject),ctx);
 const t=ctx.TEST;let passed=0;
@@ -343,6 +344,51 @@ test('识别人数不超现有人数时不缩容，超过16席不扩容',()=>{
   try{assert(t.confirmOcrPlayerCount(['甲','乙']));assert.equal(t.state.players.length,8);assert(!t.confirmOcrPlayerCount(Array(17).fill('甲')));assert.equal(t.state.players.length,8);}
   finally{ctx.confirm=confirm;}
 });
+const ocrRow=text=>({text,confidence:90,candidates:text?[{text,confidence:90}]:[]});
+test('截图14人加我等于15人，末尾空卡片不多占一席且不改原始结果',()=>{
+  const raw=Array.from({length:15},(_,i)=>ocrRow(i<14?'玩家'+i:''));
+  const result=t.composeOcrRoster(raw,{name:'本人',seat:0,included:false});
+  assert.equal(result.length,15);assert.equal(result[14].text,'本人');assert(result[14].isSelf);assert.equal(result[14].sourceIndex,null);
+  assert.equal(raw[14].text,'');assert.equal(result.filter(r=>r.isSelf).length,1);
+});
+test('调整自己的席位只移动补入行，其他昵称修正和中间空位保留',()=>{
+  const raw=['甲','','已修正的昵称','本人'].map(ocrRow);
+  const result=t.composeOcrRoster(raw,{name:'本人',seat:2,included:false});
+  assert.equal(result.map(r=>r.text).join('|'),'甲|本人||已修正的昵称|本人');
+  assert.equal(result[3].sourceIndex,2);assert.equal(result.filter(r=>r.isSelf).length,1);
+  assert.equal(t.composeOcrRoster(raw,{name:'本人',seat:1,included:false}).length,5);
+});
+test('截图包含自己必须选席位，不按重名合并；来回切换不累计补人',()=>{
+  const raw=['同名','同名','乙'].map(ocrRow);
+  assert.throws(()=>t.composeOcrRoster(raw,{name:'同名',seat:0,included:true}));
+  const result=t.composeOcrRoster(raw,{name:'同名',seat:2,included:true});assert.equal(result.length,3);assert(!result[0].isSelf);assert(result[1].isSelf);
+  assert.equal(t.composeOcrRoster(raw,{name:'同名',seat:2,included:false}).length,4);
+  assert.equal(t.composeOcrRoster(raw,{name:'同名',seat:2,included:true}).length,3);
+  assert.equal(t.composeOcrRoster(['甲',''].map(ocrRow),{name:'本人',seat:2,included:true})[1].text,'本人');
+});
+test('我的昵称本机保存并跨新局保留，坏设置回退且不进入对局导出状态',()=>{
+  t.setSelfProfile({name:'本人',seat:5,included:false});t.saveSelfProfile();t.setSelfProfile({name:'',seat:0,included:true});t.loadSelfProfile();
+  assert.equal(t.selfProfile.name,'本人');assert.equal(t.selfProfile.seat,5);t.newGame();assert.equal(t.selfProfile.name,'本人');
+  assert(!Object.hasOwn(t.state,'selfProfile'));assert(!Object.hasOwn(t.state.settings,'selfProfile'));
+  storage.set('ggd_copilot_self_v1','broken');t.loadSelfProfile();assert.equal(t.selfProfile.name,'');
+  storage.set('ggd_copilot_self_v1',JSON.stringify({name:['bad'],seat:99,included:'true'}));t.loadSelfProfile();assert.equal(t.selfProfile.seat,0);assert.equal(t.selfProfile.included,false);
+});
+test('补我后的名单进入人数确认；16人满员、无识别结果和过期席位提示调整',()=>{
+  const confirm=ctx.confirm;let prompt='';ctx.confirm=s=>{prompt=s;return true};
+  try{
+    t.setSelfProfile({name:'本人',seat:0,included:false});t.setOcrResults(Array.from({length:15},(_,i)=>ocrRow(i<14?'玩家'+i:'')));
+    assert(prompt.includes('15 个昵称'));assert(prompt.includes('15 人'));assert.equal(t.state.players.length,15);assert.equal(elements.get('#applyOcrBtn').disabled,false);
+    assert(elements.get('#ocrPreview').innerHTML.includes('ocr-me'));assert(elements.get('#ocrRosterSummary').textContent.includes('14 个昵称 + 我 1 人 = 15 人'));
+    assert.throws(()=>t.composeOcrRoster(Array(16).fill(ocrRow('玩家')),{name:'本人',seat:0,included:false}));
+    assert.throws(()=>t.composeOcrRoster([ocrRow('')],{name:'本人',seat:0,included:false}));
+    assert.throws(()=>t.composeOcrRoster([ocrRow('甲')],{name:'本人',seat:15,included:false}));
+  }finally{ctx.confirm=confirm;}
+});
+test('首次昵称未设置时保留识别预览并提示填写，不默默漏掉自己',()=>{
+  const confirm=ctx.confirm;ctx.confirm=()=>{throw Error('尚未补自己不应先扩容')};
+  try{t.setOcrResults(Array(9).fill(ocrRow('玩家')));assert.equal(t.state.players.length,8);assert.equal(elements.get('#applyOcrBtn').disabled,true);assert(elements.get('#ocrRosterSummary').textContent.includes('请先填写'));}
+  finally{ctx.confirm=confirm;}
+});
 test('不支持音轨的浏览器明确失败，不偷偷回退默认麦克风',()=>{
   ctx.navigator.userAgent='Mozilla/5.0 Chrome/134.0.0.0';assert.equal(t.trackRecognitionSupported(),false);
   t.state.settings.audioSource='shared';t.startMic();assert.equal(t.listening,false);assert.equal(t.recog,null);
@@ -350,6 +396,7 @@ test('不支持音轨的浏览器明确失败，不偷偷回退默认麦克风',
 });
 (async()=>{
   t.reset();ctx.location.hostname='127.0.0.1';document.querySelector('meta[name="ggd-local-ocr"]').content='apple-vision';
+  t.setSelfProfile({name:'本人',seat:0,included:false});
   document.querySelector('#ocrLayout').value='auto';document.querySelector('#ocrFile').files=[{}];
   t.setOcrImage({width:100,height:100,toBlob:resolve=>resolve(new Blob(['image']))},[{x:.1,y:.2,w:.25,h:.2}]);
   let resolveFetch,signal;ctx.AbortController=AbortController;
