@@ -3850,7 +3850,7 @@ async function runOcr() {
       if(!response.ok)throw Error(data.error||'本机识别失败');
       if(data.width!==width||data.height!==height)throw Error('图片尺寸校验失败，请重新选择截图');
       const results=nativeOcrResults(data.lines,regions,width,height);
-      renderOcrPreview(results,regions);$('#applyOcrBtn').disabled=false;
+      renderOcrPreview(results,regions);confirmOcrPlayerCount(results.map(r=>r.text));$('#applyOcrBtn').disabled=false;
       status.textContent=`本机高精度识别完成：${results.filter(r=>r.text).length} 个昵称 / ${regions.length} 个位置。请对照原字确认后填入。`;
       return;
     }
@@ -3882,6 +3882,7 @@ async function runOcr() {
       results.push({text:candidates[0]?.text||'',confidence:candidates[0]?.confidence||0,candidates});
     }
     renderOcrPreview(results,regions);
+    confirmOcrPlayerCount(results.map(r=>r.text));
     $('#applyOcrBtn').disabled=false;
     status.textContent=`已逐席识别 ${results.length} 格。候选分数不是准确率；多行可点输入框选昵称，请逐席核对。`;
   } catch (e) {
@@ -3893,11 +3894,26 @@ async function runOcr() {
   }
 }
 
+function confirmOcrPlayerCount(names) {
+  const required=names.reduce((last,name,i)=>name.trim()?i+1:last,0);
+  if(required>16){toast('截图名单超过 16 个席位，请先核对或调整识别区域','warn');return false;}
+  if(required<=state.players.length)return true;
+  const count=names.filter(name=>name.trim()).length;
+  const gaps=required-count;
+  const detail=gaps?`识别到 ${count} 个昵称，分布至第 ${required} 席；中间 ${gaps} 个空位会保留，避免名字错位。`:`截图识别到 ${count} 个昵称。`;
+  if(!confirm(`当前房间设置为 ${state.players.length} 人，${detail}\n\n是否调整为 ${required} 人？\n已有发言、身份、地图记录和玩家编号会保留；确认后仍可核对名字再填入。`))return false;
+  state.players.push(...buildPlayers(required).slice(state.players.length));
+  $('#playerCount').value=String(required);
+  save();renderAll();
+  toast(`已调整为 ${required} 人局，已有记录保留`,'success');
+  return true;
+}
+
 function applyOcrNames() {
   const inputs = $$('#ocrPreview input');
   const names = inputs.map(i => i.value.trim());
   if (!names.some(Boolean)) { toast('没有可填入的名字', 'warn'); return; }
-  if(names.some((name,i)=>name&&i>=state.players.length)){toast('有昵称的席位超过本局人数，请先调整人数；末尾空位可忽略','warn');return;}
+  if(!confirmOcrPlayerCount(names))return;
   names.forEach((name,i)=>{if(name && state.players[i])state.players[i].name=name.slice(0,30);});
   save();renderAll();toast('已按席位填入昵称，空项保持原名','success');
   closeModal('ocrModal');

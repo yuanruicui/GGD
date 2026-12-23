@@ -15,7 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
- ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,
+ ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession}
 };`;
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../floorplans.js'),'utf8'),ctx);vm.runInContext(script.replace('document.addEventListener(\'DOMContentLoaded\', init);',inject),ctx);
@@ -256,15 +256,45 @@ test('本机OCR按卡片位置归名，排除头像杂字；空位与英文数�
   assert.equal(result.map(r=>r.text).join('|'),'11||小Y');assert.equal(result[0].confidence,50);
   assert.throws(()=>t.nativeOcrResults({},regions,100,100));
 });
-test('14人名单允许第15格为空，有名字的越界席位不会写入',()=>{
+test('14人名单忽略末尾空卡片；取消扩容后名单和人数不变',()=>{
   t.state.players=Array.from({length:14},(_,i)=>({id:'ocr_'+i,seat:i+1,name:'',alive:true,color:'#ffffff'}));
-  const query=document.querySelectorAll;
+  const query=document.querySelectorAll,confirm=ctx.confirm;
   const inputs=Array.from({length:15},(_,i)=>({value:i<14?'昵称'+i:''}));
   document.querySelectorAll=s=>s==='#ocrPreview input'?inputs:[];
   try{
+    ctx.confirm=()=>{throw Error('末尾空卡片不应触发扩容')};
     t.applyOcrNames();assert.equal(t.state.players[13].name,'昵称13');
-    inputs[14].value='越界';inputs[0].value='不应覆盖';t.applyOcrNames();assert.equal(t.state.players[0].name,'昵称0');
-  }finally{document.querySelectorAll=query;}
+    ctx.confirm=()=>false;
+    inputs[14].value='新玩家';inputs[0].value='不应覆盖';t.applyOcrNames();assert.equal(t.state.players[0].name,'昵称0');assert.equal(t.state.players.length,14);
+  }finally{document.querySelectorAll=query;ctx.confirm=confirm;}
+});
+test('确认识别人数后扩容，原ID、发言、职业笔记和发言顺序保留',()=>{
+  say(1,'我是工程师，我在厨房');
+  t.state.roleNotes=[{id:'note',playerId:t.state.players[1].id,role:'警长'}];
+  t.state.turnOrder=t.state.players.map(p=>p.id).reverse();t.state.players[2].alive=false;
+  const before=JSON.parse(JSON.stringify(t.state)),confirm=ctx.confirm;let prompt='';
+  ctx.confirm=message=>{prompt=message;return true};
+  try{
+    assert(t.confirmOcrPlayerCount(Array.from({length:15},(_,i)=>i<14?'昵称'+i:'')));
+    assert(prompt.includes('8 人'));assert(prompt.includes('14 个昵称'));assert(prompt.includes('14 人'));
+    assert.equal(t.state.players.length,14);assert.equal(elements.get('#playerCount').value,'14');
+    assert.equal(JSON.stringify(t.state.players.slice(0,8)),JSON.stringify(before.players));
+    for(const key of ['speeches','roleNotes','turnOrder','activeSpeakerId','meeting','meetingActive'])assert.equal(JSON.stringify(t.state[key]),JSON.stringify(before[key]),key);
+    assert.equal(new Set(t.state.players.map(p=>p.id)).size,14);assert.equal(t.state.players[13].seat,14);
+  }finally{ctx.confirm=confirm;}
+});
+test('填入前再次检查容量，确认后扩容且中间空位不挤走后续昵称',()=>{
+  const query=document.querySelectorAll,confirm=ctx.confirm;let prompts=0;
+  const names=Array.from({length:11},(_,i)=>i===1||i===10?'':'昵称'+i);
+  document.querySelectorAll=s=>s==='#ocrPreview input'?names.map(value=>({value})):[];
+  ctx.confirm=message=>{prompts++;assert(message.includes('9 个昵称'));assert(message.includes('第 10 席'));return true};
+  try{t.applyOcrNames();assert.equal(prompts,1);assert.equal(t.state.players.length,10);assert.equal(t.state.players[1].name,'');assert.equal(t.state.players[9].name,'昵称9');}
+  finally{document.querySelectorAll=query;ctx.confirm=confirm;}
+});
+test('识别人数不超现有人数时不缩容，超过16席不扩容',()=>{
+  const confirm=ctx.confirm;ctx.confirm=()=>{throw Error('不应弹出扩容确认')};
+  try{assert(t.confirmOcrPlayerCount(['甲','乙']));assert.equal(t.state.players.length,8);assert(!t.confirmOcrPlayerCount(Array(17).fill('甲')));assert.equal(t.state.players.length,8);}
+  finally{ctx.confirm=confirm;}
 });
 test('不支持音轨的浏览器明确失败，不偷偷回退默认麦克风',()=>{
   ctx.navigator.userAgent='Mozilla/5.0 Chrome/134.0.0.0';assert.equal(t.trackRecognitionSupported(),false);
