@@ -210,6 +210,7 @@ input,select,textarea{outline:none}
 .p-name{font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
 .p-seatnum{font-size:10px;color:var(--muted);font-family:var(--mono);flex:none}
 .p-claim{font-size:10px;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-basis:100%;max-width:100%}
+.p-note{font-size:.75rem;color:var(--text-2);flex-basis:100%;overflow-wrap:anywhere}
 .p-score{
   font-family:var(--mono);font-size:11px;font-weight:600;
   padding:1px 5px;border-radius:4px;flex:none;
@@ -1002,7 +1003,7 @@ summary{cursor:pointer}
       </div>
       <div class="panel">
         <div class="panel-head">
-          <span class="panel-title">自动发现的矛盾</span>
+          <span class="panel-title">矛盾与发言线索</span>
           <span class="panel-sub" id="evCount">0</span>
         </div>
         <div id="evidenceToolbar"></div>
@@ -1264,6 +1265,10 @@ summary{cursor:pointer}
           更多 → 导出本局，把 JSON 发到另一台设备；在另一台打开 → 更多 → 导入本局。电脑端在「对局记录」里也能导入导出。
         </div>
         <div>
+          <div class="help-k">职业与话术</div>
+          点玩家席位的「职业」可从分组职业池选择；保存后席位显示「标记」，发言中的「自称」另行保留。支持「我跳警长」「我验2号有刀」「我保3号」「这轮出4号」「我弃票」等说法。验刀、保人、归票和技能状态会显示为线索，不直接确认阵营；转述、假设和问句需核对原话。
+        </div>
+        <div>
           <div class="help-k">数据</div>
           本页不保存音频，对局文本存于当前浏览器；浏览器语音识别可能发送音频到其服务商。导出本局包含地图、声明与手动笔记。
         </div>
@@ -1279,6 +1284,7 @@ summary{cursor:pointer}
   <div class="modal-head"><h3>职业标记</h3><button class="btn sm ghost" data-close="roleModal" style="margin-left:auto">关闭</button></div>
   <div class="modal-body">
     <div class="field"><label for="rolePlayer">玩家</label><select id="rolePlayer"></select></div>
+    <div class="field"><label for="rolePreset">职业池</label><select id="rolePreset" aria-describedby="roleCatalogHint"></select><div class="tip" id="roleCatalogHint">按阵营查找；这是职业参考库，本局启用职业以房间设置为准。不同版本的名称和能力可能不同。</div></div>
     <div class="field"><label for="roleInput">手动笔记（不会冒充玩家自报）</label><input type="text" class="role-note-input" id="roleInput" list="roleOptions" maxlength="30" placeholder="选择职业，或输入国际服新职业"><datalist id="roleOptions"></datalist></div>
     <p class="map-note">中英文职业名自动归一；自报身份随发言自动标记。手动标记单独保存，留空可清除该玩家笔记。</p>
     <button class="btn primary" id="saveRoleBtn">保存职业笔记</button>
@@ -1297,7 +1303,7 @@ summary{cursor:pointer}
 const STORE_KEY = 'ggd_copilot_state_v3';
 const HISTORY_KEY = 'ggd_copilot_history_v1';
 const ROLES = ['鹅','鸭子','加拿大鹅','正义使者','殡仪员','警长','复仇者','星界行者','模仿者','刺客','专业杀手','静语者','食鸟鸭','政治家','锁匠','冒险家','侦探','通灵','观鸟者','恋人','派对狂','忍者','隐身者','渡鸦','传教士','变形者','呆呆鸟','探测员','狙击手','鸽子','科学家','肉汁','连环杀手','爆炸王','超能力者','说客','默剧演员','猎鹰','士兵','生存主义者','掠夺者','跟踪者','小丑','鹈鹕','工程师','医师'];
-const GENERIC_ROLES = ['鹅','鸭子','未知'];
+const GENERIC_ROLES = ['鹅','鸭子','未知','中立'];
 const LOCATIONS = ['大堂','餐厅','厨房','引擎室','指挥室','医疗室','实验室','保安室','储藏室','酒窖','军械库','墓地','走廊','卧室','钟楼','码头','温室','冰库','熔炉','监狱','花园','图书馆','岗亭','通风口'];
 const COLORS = ['#5eead4','#93c5fd','#f0abfc','#fcd34d','#86efac','#fca5a5','#c4b5fd','#fdba74','#67e8f9','#f9a8d4','#a3e635','#e5e7eb','#7dd3fc','#fda4af','#bef264','#d8b4fe'];
 const CN_NUM = ['','一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五','十六'];
@@ -1323,22 +1329,34 @@ const LOCATION_ALIASES = Object.assign(Object.create(null), {
   储藏室:['储物间','Storage'], 图书馆:['Library'], 走廊:['Hallway'], 大堂:['大厅','Lobby']
 });
 const ROLE_ALIASES = Object.assign(Object.create(null), {
-  鹅:['Goose'],鸭子:['Duck'],加拿大鹅:['加拿大','Canadian'],警长:['Sheriff'],正义使者:['正义','Vigilante'],
-  工程师:['工程','Engineer'],侦探:['Detective'],殡仪员:['Mortician'],通灵:['通灵者','Medium'],
-  肉汁:['Gravy'],观鸟者:['Birdwatcher'],模仿者:['Mimic'],保镖:['Bodyguard'],网红:['Celebrity'],
+  鹅:['Goose','大白鹅','白板鹅','好人鹅'],鸭子:['Duck','鸭','坏人鸭'],中立:['中立鸟','Neutral'],加拿大鹅:['加拿大','Canadian'],警长:['Sheriff'],正义使者:['正义','Vigilante'],
+  工程师:['工程','Engineer'],侦探:['Detective'],殡仪员:['殡仪','Mortician'],通灵:['通灵者','灵媒','Medium'],
+  肉汁:['Gravy'],观鸟者:['观鸟','Birdwatcher'],模仿者:['模仿鹅','Mimic'],保镖:['保镖鹅','Bodyguard'],网红:['明星鹅','Celebrity'],
   政治家:['Politician'],锁匠:['Locksmith'],冒险家:['Adventurer'],复仇者:['Avenger'],星界行者:['Astral'],
   跟踪者:['Stalker'],生存主义者:['Survivalist'],科学家:['Scientist'],说客:['Lobbyist'],士兵:['Soldier'],
-  街头小孩:['Street Urchin'],追踪者:['Tracker'],占卜师:['Fortune Teller'],验尸官:['Coroner'],
+  街头小孩:['流浪儿童','街头儿童','Street Urchin'],追踪者:['Tracker'],占卜师:['Fortune Teller'],验尸官:['Coroner'],
   探测员:['Sensor'],清醒梦者:['Lucid Dreamer'],恋人:['Lover'],
-  食鸟鸭:['Cannibal'],变形者:['Morphling'],静语者:['Silencer'],专业杀手:['Professional'],
+  食鸟鸭:['食尸鸭','吃尸鸭','Cannibal'],变形者:['变形鸭','Morphling'],静语者:['静音鸭','消音鸭','禁言鸭','Silencer'],专业杀手:['专业','Professional'],
   间谍:['Spy'],刺客:['Assassin'],雇佣杀手:['Hitman'],告密者:['Snitch'],派对狂:['Party'],
-  爆炸王:['Demolitionist'],身份窃贼:['Identity Thief'],忍者:['Ninja'],殡葬者:['Undertaker'],
-  隐身者:['Invisibility'],连环杀手:['Serial Killer'],术士:['Warlock'],超能力者:['Esper'],传教士:['Preacher'],
-  丘比特:['Cupid'],呆呆鸟:['Dodo Bird','Dodo'],秃鹫:['Vulture'],鸽子:['Pigeon'],猎鹰:['Falcon'],
-  决斗呆呆鸟:['Dueling Dodos'],鹈鹕:['Pelican'],渡鸦:['Raven'],布谷鸟:['Cuckoo'],喜鹊:['Magpie'],
-  审判官:['Inquisitor'],圣徒:['Saint'],恶魔猎手:['Demon Hunter'],裁缝:['Seamstress'],乌鸦:['Crow']
+  爆炸王:['炸弹鸭','爆破鸭','Demolitionist'],身份窃贼:['窃贼鸭','Identity Thief'],忍者:['Ninja'],殡葬者:['拖尸鸭','Undertaker'],
+  隐身者:['隐形者','隐身鸭','Invisibility'],连环杀手:['连环','Serial Killer'],术士:['Warlock'],超能力者:['超能力鸭','Esper'],传教士:['Preacher'],
+  丘比特:['Cupid'],呆呆鸟:['呆呆','Dodo Bird','Dodo'],秃鹫:['秃鹫鸟','Vulture'],鸽子:['Pigeon'],猎鹰:['Falcon'],
+  决斗呆呆鸟:['决斗呆呆','Dueling Dodos'],鹈鹕:['大嘴','Pelican'],渡鸦:['Raven'],布谷鸟:['Cuckoo'],喜鹊:['Magpie'],
+  审判官:['Inquisitor'],圣徒:['Saint'],恶魔猎手:['Demon Hunter'],裁缝:['Seamstress'],乌鸦:['Crow'],
+  默剧演员:['哑剧演员','Mime'],小丑:['Clown'],掠夺者:['Looter'],狙击手:['Sniper'],
+  巫医:['Witch Doctor'],迷路小鸭:['迷失小鸭','Lost Duckling'],携带者:['Carrier'],寄生虫:['Parasite'],
+  剑士:['剑客','Swordsman'],雄鹰:['Hawk'],无人机:['Drone'],
+  大祭司:['High Priest'],入教者:['Initiate'],食罪者:['Sin Eater']
 });
 ROLES.push(...Object.keys(ROLE_ALIASES).filter(r=>!ROLES.includes(r)));
+// 参考来源、别名与模式边界见「职业与话术规则.md」。未确认机制不参与判定。
+const ROLE_GROUPS = [
+  ['鹅阵营',['鹅','加拿大鹅','正义使者','殡仪员','警长','复仇者','星界行者','模仿者','政治家','锁匠','冒险家','侦探','通灵','观鸟者','探测员','科学家','肉汁','说客','士兵','生存主义者','跟踪者','工程师','保镖','网红','街头小孩','追踪者','占卜师','验尸官','清醒梦者']],
+  ['鸭阵营',['鸭子','刺客','专业杀手','静语者','食鸟鸭','派对狂','忍者','隐身者','传教士','变形者','狙击手','连环杀手','爆炸王','超能力者','默剧演员','掠夺者','小丑','间谍','雇佣杀手','告密者','身份窃贼','殡葬者','术士','丘比特','巫医','迷路小鸭','携带者','寄生虫','剑士','无人机']],
+  ['中立阵营',['中立','呆呆鸟','决斗呆呆鸟','鸽子','秃鹫','猎鹰','鹈鹕','渡鸦','布谷鸟','喜鹊','雄鹰']],
+  ['腐化模式',['审判官','圣徒','恶魔猎手','裁缝','乌鸦','大祭司','入教者','食罪者']],
+  ['跨阵营 / 兼容名称',['恋人','医师']]
+];
 
 function roleNames() { return [...new Set([...ROLES,...state.settings.customRoles])]; }
 function canonicalRole(value) {
@@ -1850,16 +1868,19 @@ let cloudSession=null;
 const GGD_SPEECH_TERMS=['鹅鸭杀','好人鹅','坏人鸭','中立','大白鹅','白板鹅','带刀好人',
   '过麦','报身份','报点','对跳','互保','单走','抱团','面刀','双刀','连刀','刀人','刀冷却',
   '报警','拉铃','拍铃','报尸','吃尸体','吞人','吐人','钻管道','跳管道','关灯','修灯',
-  '破坏任务','做任务','任务条','投票','弃票','归票','抗推','变形鸭','隐身鸭','炸弹鸭','呆呆'];
+  '破坏任务','做任务','任务条','投票','弃票','归票','抗推','变形鸭','隐身鸭','炸弹鸭','呆呆',
+  '跳身份','底牌','验刀','有刀','无刀','金水','保人','铁好人','对跳警长','过票','禁言','消音','变声','自刀','自爆','尸体消失','报丧'];
 function cloudHotwords() {
   const names=state.players.map(p=>p.name.trim()).filter(n=>n&&!/^\d+号$/.test(n));
   const locations=locationEntries(state.settings.mapId);
   const currentNames=new Set([...(MAPS.find(m=>m.id===state.settings.mapId)?.rooms||[]),
     ...(state.settings.customLocations[state.settings.mapId]||[]).map(x=>x.name)]);
   const chineseAliases=aliases=>aliases.filter(x=>/[\u3400-\u9fff]/.test(x));
+  const focusedRoles=[...new Set([...state.roleNotes.map(n=>canonicalRole(n.role)),...analysis.claims.filter(c=>c.type==='role').map(c=>c.role)])];
+  const focusedWords=focusedRoles.flatMap(r=>[r,...chineseAliases(ROLE_ALIASES[r]||[])]);
   const currentRooms=locations.filter(x=>currentNames.has(x.name)).flatMap(x=>[x.name,...chineseAliases(x.aliases)]);
   const roleAliases=Object.values(ROLE_ALIASES).flatMap(chineseAliases);
-  return [...new Set([...names,...GGD_SPEECH_TERMS,...state.settings.customRoles,...currentRooms,
+  return [...new Set([...names,...focusedWords,...GGD_SPEECH_TERMS,...state.settings.customRoles,...currentRooms,
     ...roleNames(),...roleAliases,...locations.flatMap(x=>[x.name,...chineseAliases(x.aliases)])]
     .map(x=>x.trim()).filter(x=>x.length>0&&x.length<=30))].slice(0,160);
 }
@@ -2617,7 +2638,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
     // 刀人：被动 → 把字句 → 普通句
     {
       let matched = false;
-      const passive = new RegExp(`(${refSrc})\\s*被\\s*(${refSrc})\\s*(?:给)?\\s*(?:刀|杀|击杀|干掉|捅|拍|吃)`, 'g');
+      const passive = new RegExp(`(${refSrc})\\s*被\\s*(${refSrc})\\s*(?:给)?\\s*(?:刀|杀|击杀|干掉|捅|拍)`, 'g');
       for (const m of sentence.matchAll(passive)) {
         const victim = resolveRef(m[1]);
         const killer = resolveRef(m[2]);
@@ -2627,7 +2648,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
         }
       }
       if (!matched) {
-        const ba = new RegExp(`(${refSrc})\\s*(?:把|将)\\s*(${refSrc})\\s*(?:给)?\\s*(?:刀了|刀死|杀了|杀死|击杀了|击杀|干掉了|干掉|捅了|拍了|吃了)`, 'g');
+        const ba = new RegExp(`(${refSrc})\\s*(?:把|将)\\s*(${refSrc})\\s*(?:给)?\\s*(?:面刀了?|刀了|刀死|杀了|杀死|击杀了|击杀|干掉了|干掉|捅了|拍了)`, 'g');
         for (const m of sentence.matchAll(ba)) {
           const killer = resolveRef(m[1]);
           const victim = resolveRef(m[2]);
@@ -2638,7 +2659,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
         }
       }
       if (!matched) {
-        const re = new RegExp(`(${refSrc})\\s*(?:直接|已经)?\\s*(?:刀了|刀死|杀了|杀死|击杀了|击杀|干掉了|干掉|捅了|拍了|吃了)\\s*(${refSrc})?`, 'g');
+        const re = new RegExp(`(${refSrc})\\s*(?:直接|已经)?\\s*(?:面刀了?|刀了|刀死|杀了|杀死|击杀了|击杀|干掉了|干掉|捅了|拍了)\\s*(${refSrc})?`, 'g');
         for (const m of sentence.matchAll(re)) {
           const killer = resolveRef(m[1]);
           if (!killer) continue;
@@ -2650,14 +2671,14 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
 
     // 指控
     {
-      const direct = new RegExp(`(?:怀疑|票|投|出|归票|抗推)\\s*(?:给|掉|出去|死)?\\s*(${refSrc})`, 'g');
+      const direct = new RegExp(`(?:怀疑|抗推|踩)\\s*(?:给|掉|出去|死)?\\s*(${refSrc})`, 'g');
       for (const m of sentence.matchAll(direct)) {
         const before = sentence.slice(Math.max(0, m.index - 2), m.index);
         if (/不|没/.test(before)) continue;
         const target = resolveRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
       }
-      const beWolf = new RegExp(`(${refSrc})[^。！？!?]{0,10}?(?:是|就是|肯定是|应该是)\\s*(?:鸭子|狼|杀手|刺客|坏人|内鬼|刀手)`, 'g');
+      const beWolf = new RegExp(`(${refSrc})\\s*(?:肯定|一定|应该)?(?:是|就是)\\s*(?:鸭子|狼|杀手|刺客|坏人|内鬼|刀手)`, 'g');
       for (const m of sentence.matchAll(beWolf)) {
         const target = resolveRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
@@ -2696,15 +2717,19 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
   const refSrc=buildRefSource();
   const result=[];
   const seen=new Set();
-  let selfContext=false;
-  for(const [clauseIndex,clause] of String(text).split(/[，,。！？!?；;\n]/).map(x=>x.trim()).filter(Boolean).entries()) {
+  let selfContext=false,reportedContext=false;
+  const parts=String(text).match(/[^，,。！？!?；;\n]+[，,。！？!?；;\n]?/g)||[];
+  for(const [clauseIndex,part] of parts.entries()) {
+    const clause=part.replace(/[，,。！？!?；;\n]$/,'').trim();
+    if(!clause)continue;
     // 引用、假设和反问不当作肯定声明。
-    const reported=/^(?:他说|她说|\S{1,12}说我|听说|如果|假如|假设)|[“”「」"]/.test(clause);
-    const uncertain=/可能|好像|似乎|也许|应该|难道|是不是|是否|还是/.test(clause);
-    const negative=/没(?:有)?|不是|并非|不在|不曾|别|不要/.test(clause);
+    const reported=reportedContext || /^(?:他说|她说|\S{1,12}说我|听说|如果|假如|假设)|[“”「」"]/.test(clause) || new RegExp(`^(${refSrc})\\s*(?:说|声称|表示|讲)`).test(clause);
+    reportedContext=reported && /[，,]$/.test(part);
+    const uncertain=/可能|好像|似乎|也许|应该|难道|是不是|是否|还是|感觉|猜测|估计|吗$/.test(clause)||/[？?]$/.test(part);
+    const negative=/没(?:有)?|不是|并非|不在|不曾|别|不要|不能|不想|不打算|不保|不投|不票|不出|不跳/.test(clause);
     const timeKey=/整轮|全程|一直/.test(clause)?'整轮':/报警(?:的)?时(?:候)?|报尸(?:的)?时(?:候)?/.test(clause)?'报警时':/开会前/.test(clause)?'开会前':'';
     const add=c=>{
-      const key=[c.type,c.role,c.loc,c.targetId,c.killerId,c.victimId,timeKey,c.loc?clauseIndex:''].join('|');
+      const key=[c.type,c.role,c.loc,c.targetId,c.killerId,c.victimId,c.outcome,c.action,timeKey,c.loc?clauseIndex:''].join('|');
       if(seen.has(key))return;seen.add(key);
       result.push({...c,speakerId,meeting,speechId,mapId,timeKey,snippet:clause});
     };
@@ -2714,14 +2739,41 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
       if(c.type==='selfLoc' && !negative && !uncertain) { add({...c,loc:canonLoc(c.loc)});selfContext=true;continue; }
       if(['role','selfLoc','sawAt'].includes(c.type)) continue;
       if(negative && !['denyTogether','defend'].includes(c.type)) continue;
-      if(uncertain && ['together','kill','vent'].includes(c.type)) c.speculative=true;
+      if(uncertain && ['together','kill','vent','accuse'].includes(c.type)) c.speculative=true;
       add(c);
     }
     if(!uncertain) {
-      const roleRe=new RegExp(`(?:我是|我就是|我的?身份(?:是|为)?|我(?:的)?职业(?:是|为)?|我拿的是|我玩的是|我这边是|I am|I'm)\\s*(?:一个|the |a )?\\s*(${roleSrc})(?![A-Za-z])`,'gi');
+      const roleRe=new RegExp(`(?:我是|我就是|我的?身份(?:是|为)?|我(?:的)?职业(?:是|为)?|我(?:这把|这局)?拿(?:的)?(?:是)?|我玩的是|我这边是|我(?:这把|这局)?(?:跳|报|拍)(?:个|一个)?|我底牌(?:是)?|我(?:这把|这局)(?:是)?|I am|I'm)\\s*(?:一个|个|一张|张|一只|只|the |a )?\\s*(${roleSrc})(?:牌)?(?:啊|呀|呢|哦|哈)?(?![A-Za-z\\u4e00-\\u9fff])`,'gi');
       if(!negative) for(const m of clause.matchAll(roleRe)) add({type:'role',role:canonicalRole(m[1])});
       const deny=new RegExp(`(?:我不是|我并非|I'm not|I am not)\\s*(${roleSrc})(?![A-Za-z])`,'gi');
       for(const m of clause.matchAll(deny)) add({type:'roleDeny',role:canonicalRole(m[1])});
+    }
+    // 投票意向、保人、验刀与技能线索只记录说法，不能直接证明阵营。
+    if(!uncertain){
+      const check=new RegExp(`^我(?:刚才|这轮|本轮)?(?:验了|验过|查了|验|查验)\\s*(${refSrc})\\s*(?:是|显示|结果是|结果)?\\s*(有刀|带刀|动过刀|杀过人|红的|红了|无刀|没刀|没动刀|没杀人|白的|白了)`,'g');
+      for(const m of clause.matchAll(check)){
+        if(negative && !/^(?:无|没)/.test(m[2]))continue;
+        const p=resolveRef(m[1]);if(p&&p.id!==speakerId)add({type:'check',targetId:p.id,outcome:/^(?:无|没|白)/.test(m[2])?'无刀':'有刀'});
+      }
+      if(/^(?:我|这轮|本轮|我这轮|我本轮)?(?:先|决定|选择)?(?:弃票|跳票|过票|不投票|不投了|不出人|先过)$/.test(clause))add({type:'vote',action:'弃票'});
+      if(!negative){
+        const vote=new RegExp(`^(?:我|这轮|本轮|我这轮|我本轮)?(?:建议|决定|选择|先|要|想)?(?:归票|投票给|投给|投|票|出)\\s*(${refSrc})$`,'i');
+        const voted=clause.match(vote);if(voted){const p=resolveRef(voted[1]);if(p)add({type:'vote',targetId:p.id,action:'投票'});}
+        const clear=new RegExp(`我(?:可以|能)?(?:保|认下|认)\\s*(${refSrc})(?:\\s*(?:好人|金水))?|我给\\s*(${refSrc})\\s*(?:金水|好人)|(${refSrc})\\s*(?:是|我认)?(?:金水|好人|铁好人)`,'g');
+        for(const m of clause.matchAll(clear)){const p=resolveRef(m[1]||m[2]||m[3]);if(p&&p.id!==speakerId)add({type:'clear',targetId:p.id});}
+        const duel=new RegExp(`我(?:和|跟|与)\\s*(${refSrc})\\s*对跳\\s*(${roleSrc})?`,'gi');
+        for(const m of clause.matchAll(duel)){const p=resolveRef(m[1]);if(p&&p.id!==speakerId)add({type:'roleChallenge',targetId:p.id,role:m[2]?canonicalRole(m[2]):''});}
+        if(/^(?:我(?:刚才|刚刚)?(?:拉铃|拍铃|按铃|报尸|报警)(?:了)?|(?:这轮|本轮)?(?:铃|尸|尸体)是我(?:报|拍|拉)的)$/.test(clause))add({type:'report',action:/铃/.test(clause)?'拉铃':'报尸'});
+        const status=[['被禁言',/我(?:刚才|这轮|本轮)?被(?:禁言|消音|静音)(?:了)?/],['被变声',/我(?:刚才|这轮|本轮)?被(?:变声|派对)(?:了)?/],['携带炸弹',/我(?:身上有|拿到|接到|被塞了)(?:个|一个)?炸弹/],['被吞',/我(?:刚才|刚刚)?(?:被吞(?:了)?|被吃(?:了)?|在鹈鹕肚子里)/]];
+        for(const [action,re] of status)if(re.test(clause))add({type:'ability',action});
+        const ate=new RegExp(`(${refSrc}|我)\\s*(?:刚才|直接)?(?:吞了|吞掉|吃了|吃掉)\\s*(${refSrc})(的尸体)?`,'g');
+        for(const m of clause.matchAll(ate)){const eater=m[1]==='我'?playerById(speakerId):resolveRef(m[1]),victim=resolveRef(m[2]);if(eater&&victim&&eater.id!==victim.id)add({type:'eat',targetId:eater.id,victimId:victim.id,action:m[3]?'吃尸':'吞人 / 吃人'});}
+        const swallowed=new RegExp(`(${refSrc}|我)\\s*被\\s*(${refSrc})\\s*(?:吞了|吞掉|吃了|吃掉)`,'g');
+        for(const m of clause.matchAll(swallowed)){const victim=m[1]==='我'?playerById(speakerId):resolveRef(m[1]),eater=resolveRef(m[2]);if(eater&&victim&&eater.id!==victim.id)add({type:'eat',targetId:eater.id,victimId:victim.id,action:'吞人 / 吃人'});}
+        const corpse=new RegExp(`(${refSrc}|我)\\s*(?:刚才|直接)?(?:吃尸体|吃尸|吃了尸体)`,'g');
+        for(const m of clause.matchAll(corpse)){const p=m[1]==='我'?playerById(speakerId):resolveRef(m[1]);if(p)add({type:'eat',targetId:p.id,action:'吃尸'});}
+        if(/我(?:刚才|刚刚)?(?:钻|跳|进|出)(?:了)?(?:管道|通风口|通风井)/.test(clause))add({type:'vent',targetId:speakerId,speculative:false});
+      }
     }
     if(negative || uncertain) continue;
     // 路线按文字顺序保留；多个位置本身不增加嫌疑。
@@ -2782,7 +2834,7 @@ function analyzeAll() {
     }
   };
 
-  const addEv = ({ key, type, title, detail, severity = 'medium', playerIds = [], quotes = [], meeting = null }) => {
+  const addEv = ({ key, type, title, detail, severity = 'medium', informational = false, playerIds = [], quotes = [], meeting = null }) => {
     const identity = key || `${type}:${title}:${playerIds.join('-')}`;
     if (seenEv.has(identity)) return;
     seenEv.add(identity);
@@ -2792,6 +2844,7 @@ function analyzeAll() {
       title,
       detail,
       severity,
+      informational,
       playerIds: [...new Set(playerIds.filter(Boolean))],
       quotes: quotes.filter(Boolean),
       meeting: meeting ?? (quotes[0] ? quotes[0].meeting : null)
@@ -2815,13 +2868,13 @@ function analyzeAll() {
     });
   };
   const roleClaims = byType('role');
-  const togetherClaims = byType('together');
+  const togetherClaims = byType('together').filter(c=>!c.speculative);
   const denials = byType('denyTogether');
   const selfLocs = byType('selfLoc');
   const sawAts = byType('sawAt');
   const kills = byType('kill');
   const vents = byType('vent');
-  const accuses = byType('accuse');
+  const accuses = byType('accuse').filter(c=>!c.speculative);
 
   // 1. 身份改口
   const rolesByPlayer = new Map();
@@ -2859,7 +2912,8 @@ function analyzeAll() {
     roleClaimers.get(c.role).set(c.speakerId, c);
   });
   roleClaimers.forEach((map, role) => {
-    if (map.size < 2) return;
+    const paired=['恋人','决斗呆呆鸟'].includes(role);
+    if (map.size <= (paired?2:1)) return;
     const ids = [...map.keys()];
     ids.forEach(pid => {
       const others = ids.filter(x => x !== pid).map(nameOf);
@@ -2869,8 +2923,8 @@ function analyzeAll() {
       key: `roleclash:${role}`,
       type: '身份撞车',
       severity: 'high',
-      title: `多人声称同一身份「${role}」`,
-      detail: `${ids.map(nameOf).join('、')} 都声称自己是${role}。请核对房间模式和职业数量设置，不能仅凭撞身份确定谁在说谎。`,
+      title: `${paired?'超过两人':'多人'}声称同一身份「${role}」`,
+      detail: `${ids.map(nameOf).join('、')} 都声称自己是${role}。${paired?'该职业通常成对出现，两人同报本身不冲突。':''}请核对房间模式和职业数量设置，不能仅凭撞身份确定谁在说谎。`,
       playerIds: ids,
       quotes: ids.map(id => quote(map.get(id))),
       meeting: Math.max(...ids.map(id => map.get(id).meeting))
@@ -3002,22 +3056,23 @@ function analyzeAll() {
       quotes: [quote(k)],
       meeting: k.meeting
     });
-    if (!victim) return;
+    if (!victim || k.speculative) return;
     const alibis = togetherClaims.filter(c =>
-      c.meeting === k.meeting && (c.speakerId === k.killerId || c.targetId === k.killerId)
+      c.meeting === k.meeting && c.mapId === k.mapId &&
+      (c.timeKey==='整轮' || (k.timeKey && c.timeKey===k.timeKey)) &&
+      (c.speakerId === k.killerId || c.targetId === k.killerId)
     );
     if (!alibis.length) return;
     const partners = [...new Set(alibis.map(c => c.speakerId === k.killerId ? c.targetId : c.speakerId))]
       .filter(id => id && id !== k.killerId && id !== k.speakerId);
     if (!partners.length) return;
-    addScore(k.killerId, 6, `被指认刀人，但有与 ${partners.map(nameOf).join('、')} 在一起的担保`);
-    addScore(k.speakerId, 8, `刀人指认与 ${nameOf(k.killerId)} 的担保说法冲突`);
     addEv({
       key: `killalibi:${k.speechId}`,
-      type: '刀人与担保冲突',
-      severity: 'medium',
-      title: `刀人指认与不在场担保冲突`,
-      detail: `${nameOf(k.speakerId)} 说 ${nameOf(k.killerId)} 刀了 ${nameOf(victim.id)}；但有人称当时和 ${nameOf(k.killerId)} 在一起。两种说法只能有一个成立。`,
+      type: '刀人与同行线索',
+      severity: 'low',
+      informational: true,
+      title: `请核对击杀时的同行目击`,
+      detail: `${nameOf(k.speakerId)} 指认 ${nameOf(k.killerId)} 刀了 ${nameOf(victim.id)}；${partners.map(nameOf).join('、')} 有对应时间段的同行说法。同处一地不排除击杀，请追问是否亲眼见到，不额外增加嫌疑分。`,
       playerIds: [k.killerId, k.speakerId, ...partners],
       quotes: [quote(k), quote(alibis[0])],
       meeting: k.meeting
@@ -3039,6 +3094,20 @@ function analyzeAll() {
       quotes: [quote(v)],
       meeting: v.meeting
     });
+  });
+
+  const clueTypes={
+    clear:['保人说法',c=>`${nameOf(c.speakerId)} 认 ${nameOf(c.targetId)} 为好人`,'“金水 / 保人”是发言者的判断；请追问依据、同行时间与是否目击，不能直接确认阵营。'],
+    check:['验刀说法',c=>`${nameOf(c.speakerId)} 称验 ${nameOf(c.targetId)} 为「${c.outcome}」`,'侦探验刀反映查验时本轮是否杀过人，不是阵营查验；有刀可能来自可击杀的鹅职业，无刀也不能排除鸭子。请核对自报职业、查验时点和版本。'],
+    vote:['投票意向',c=>`${nameOf(c.speakerId)} ${c.action==='弃票'?'选择弃票':'归票 '+nameOf(c.targetId)}`,'这是口述投票意向，未读取实际票型；不因归票或弃票直接增加嫌疑分。'],
+    report:['报警说法',c=>`${nameOf(c.speakerId)} 自述${c.action}`,'需核对主动报尸、自动报警、加拿大鹅 / 专业杀手等能力及房间版本。报尸本身不能确认好坏。'],
+    eat:['吞人与吃尸',c=>`${nameOf(c.targetId)} 被提及${c.action}${c.victimId?' '+nameOf(c.victimId):''}`,'鹈鹕吞活人，与秃鹫 / 食鸟鸭吃尸体是不同线索。原话中的“吃了”可能含糊，需追问当时是否存活、是否被释放；不直接计作击杀。'],
+    ability:['技能状态',c=>`${nameOf(c.speakerId)} 自述${c.action}`,'记录发言中的技能状态，未验证施放者；禁言、变声、炸弹和吞人不能直接推出某个玩家的身份。'],
+    roleChallenge:['对跳说法',c=>`${nameOf(c.speakerId)} 与 ${nameOf(c.targetId)} 对跳${c.role?'「'+c.role+'」':''}`,'这是单方对跳说法；请听对方本人报身份，不能替对方写入自报职业，也不能仅凭对跳确定谁在说谎。']
+  };
+  claims.forEach(c=>{
+    const rule=clueTypes[c.type];if(!rule)return;
+    addEv({key:`clue:${c.type}:${c.meeting}:${c.speakerId}:${c.targetId||''}:${c.victimId||''}:${c.role||''}:${c.outcome||''}:${c.action||''}`,type:rule[0],title:rule[1](c),detail:rule[2],severity:'low',informational:true,playerIds:[c.speakerId,c.targetId,c.victimId],quotes:[quote(c)],meeting:c.meeting});
   });
 
   // 10. 指控网络
@@ -3197,6 +3266,7 @@ function renderPlayers() {
   wrap.innerHTML = playersInTurnOrder().map(p => {
     const isActive = p.id === state.activeSpeakerId;
     const roles = claimed.get(p.id) || [];
+    const note = state.roleNotes.find(n=>n.playerId===p.id);
     const roleConflict = analysis.evidence.some(e=>['身份改口','身份撞车'].includes(e.type) && e.playerIds.includes(p.id));
     const score = analysis.scores.get(p.id) || 0;
     const tier = tierOf(score);
@@ -3209,10 +3279,11 @@ function renderPlayers() {
             <span class="p-name" title="${esc(p.name || '双击改名')}">${esc(name)}</span>
             ${p.name.trim() ? `<span class="p-seatnum">${p.seat}号</span>` : ''}
             ${roles.length ? `<span class="p-claim" title="${esc(roles.join(' → '))}">自称 ${esc(roles[roles.length-1])}${roleConflict ? ' · 待核对' : ''}</span>` : ''}
+            ${note ? `<span class="p-note">标记：${esc(note.role)}</span>` : ''}
           </div>
         </div>
         ${score > 0 ? `<span class="p-score ${tier}" title="说谎嫌疑分">${score}</span>` : ''}
-        <button class="role-marker" data-role-player="${p.id}" aria-label="标记${esc(displayName(p))}职业">职业</button>
+        <button class="role-marker" data-role-player="${p.id}" aria-label="标记${esc(displayName(p))}职业${note?'，当前标记'+esc(note.role):''}">${note?'修改':'职业'}</button>
         <button class="p-status" data-alive="${p.id}" title="${p.alive ? '点击标记出局' : '点击标记存活'}" aria-label="切换存活"></button>
       </div>
     `;
@@ -3237,7 +3308,26 @@ function openRoleModal(id) {
   $('#rolePlayer').value=id;
   $('#roleInput').value=state.roleNotes.find(n=>n.playerId===id)?.role||'';
   $('#roleOptions').innerHTML=roleNames().map(r=>`<option value="${esc(r)}">${esc((ROLE_ALIASES[r]||[]).join(' / '))}</option>`).join('');
+  const grouped=new Set(ROLE_GROUPS.flatMap(g=>g[1]));
+  const groups=[...ROLE_GROUPS,['其他 / 自定义',roleNames().filter(r=>!grouped.has(r))]];
+  $('#rolePreset').innerHTML='<option value="">选择职业 / 清除标记</option>'+groups.filter(g=>g[1].length).map(([label,roles])=>`<optgroup label="${esc(label)}">${roles.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</optgroup>`).join('');
+  $('#rolePreset').value=canonicalRole($('#roleInput').value);
   openModal('roleModal');
+}
+
+function saveRoleNote(id,value) {
+  if(!playerById(id))return false;
+  const role=canonicalRole(value).slice(0,30);
+  state.roleNotes=state.roleNotes.filter(n=>n.playerId!==id);
+  if(role){
+    state.roleNotes.push({id:uid(),playerId:id,role,meeting:state.meeting,ts:Date.now()});
+    if(!roleNames().includes(role) && state.settings.customRoles.length<80)state.settings.customRoles.push(role);
+  }
+  save();renderAll();return true;
+}
+function deleteRoleNote(id) {
+  state.roleNotes=state.roleNotes.filter(n=>n.id!==id);
+  save();renderPlayers();renderRoles();
 }
 
 function locationClaims() {
@@ -3445,6 +3535,13 @@ function tagMeta(c) {
     case 'body': return { cls: 'body', text: `尸体${c.loc ? '：' + c.loc : ''}` };
     case 'alone': return { cls: 'alone', text: '独处' };
     case 'defend': return { cls: 'defend', text: '自证' };
+    case 'clear': return { cls: 'together', text: `保人：${n(c.targetId)}（未验证）` };
+    case 'check': return { cls: 'role', text: `验刀：${n(c.targetId)} ${c.outcome}` };
+    case 'vote': return { cls: 'body', text: c.action==='弃票'?'意向：弃票':`归票：${n(c.targetId)}` };
+    case 'report': return { cls: 'body', text: `自述${c.action}` };
+    case 'eat': return { cls: 'warn', text: `${c.action}：${n(c.targetId)}` };
+    case 'ability': return { cls: 'body', text: `自述${c.action}` };
+    case 'roleChallenge': return { cls: 'role', text: `对跳：${n(c.targetId)}${c.role?' · '+c.role:''}` };
     default: return null;
   }
 }
@@ -3586,8 +3683,8 @@ function renderEvidence() {
 
   if (!list.length) {
     wrap.innerHTML = focus
-      ? `<div class="empty"><b>${esc(displayName(focus))} 暂无直接矛盾</b><span>可能是信息太少，或其他人尚未提到他。</span></div>`
-      : '<div class="empty"><b>暂未发现矛盾</b><span>记录更多发言后，系统会自动交叉比对身份、位置、担保和刀人线索。</span></div>';
+      ? `<div class="empty"><b>${esc(displayName(focus))} 暂无待核对线索</b><span>可能是信息太少，或其他人尚未提到他。</span></div>`
+      : '<div class="empty"><b>暂未发现待核对线索</b><span>可记录身份、报点、验刀、保人和归票；系统会保留原话并提示需要核对的地方。</span></div>';
     return;
   }
 
@@ -3606,7 +3703,7 @@ function renderEvidence() {
       <div class="ev ${ev.severity}">
         <div class="ev-head">
           <div class="ev-title">${esc(ev.title)}</div>
-          <span class="ev-sev">${sevText[ev.severity] || '中'}</span>
+          <span class="ev-sev">${ev.informational?'线索':sevText[ev.severity] || '中'}</span>
         </div>
         <div class="ev-detail">${esc(ev.detail)}</div>
         ${quotes ? `<div class="ev-quotes">${quotes}</div>` : ''}
@@ -3659,7 +3756,7 @@ function renderBrief() {
     <div class="brief-line"><span class="bl-k">发言</span><span class="bl-v"><b>${data.st.currentCount || 0}</b> 条 · ${data.speaking}/${data.alive} 人发言${unassigned ? ` · <b>${unassigned} 条待归属</b>` : ''}</span></div>
     <div class="brief-line"><span class="bl-k">身份</span><span class="bl-v">${esc(data.roleText)}</span></div>
     <div class="brief-line"><span class="bl-k">刀人</span><span class="bl-v">${esc(data.killText)}</span></div>
-    <div class="brief-line"><span class="bl-k">矛盾</span><span class="bl-v">${esc(data.evText)}</span></div>
+    <div class="brief-line"><span class="bl-k">待核对</span><span class="bl-v">${esc(data.evText)}</span></div>
     <div class="brief-line"><span class="bl-k">出局</span><span class="bl-v">${esc(data.deadText)}</span></div>
     <div class="brief-sep"></div>
     <div class="brief-line"><span class="bl-k">操作</span><span class="bl-v">${!state.everStarted ? '点上方「开始本轮」，速报会随发言自动更新。' : (state.meetingActive ? '本轮进行中，速报随发言自动更新。' : '本轮已结束，可复制速报发到群里。')}</span></div>
@@ -3670,7 +3767,7 @@ function renderBrief() {
     `发言：${data.st.currentCount || 0} 条，${data.speaking}/${data.alive} 人发言${unassigned ? `，${unassigned} 条待归属` : ''}`,
     `身份声明：${data.roleText}`,
     `刀人线索：${data.killText}`,
-    `关键矛盾：${data.evText}`,
+    `待核对线索：${data.evText}`,
     `出局：${data.deadText}`,
     vote.playerId ? `投票建议：${vote.label} ${voteName}（${voteScore} 分）— ${vote.detail}` : `投票建议：${vote.label} — ${vote.detail}`
   ].join('\n');
@@ -4548,20 +4645,15 @@ function bindEvents() {
     state.settings.customLocations[state.settings.mapId]=locations;
     save();renderAll();toast('地点已保存，历史发言已重新解析','success');
   });
-  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';});
+  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';$('#rolePreset').value=canonicalRole($('#roleInput').value);});
+  $('#rolePreset').addEventListener('change',e=>{$('#roleInput').value=e.target.value;});
+  $('#roleInput').addEventListener('input',e=>{$('#rolePreset').value=canonicalRole(e.target.value);});
   $('#saveRoleBtn').addEventListener('click',()=>{
-    const id=$('#rolePlayer').value,role=canonicalRole($('#roleInput').value).slice(0,30);
-    if(!playerById(id))return;
-    state.roleNotes=state.roleNotes.filter(n=>n.playerId!==id);
-    if(role){
-      state.roleNotes.push({id:uid(),playerId:id,role,meeting:state.meeting,ts:Date.now()});
-      if(!roleNames().includes(role) && state.settings.customRoles.length<80)state.settings.customRoles.push(role);
-    }
-    save();renderAll();closeModal('roleModal');
+    if(saveRoleNote($('#rolePlayer').value,$('#roleInput').value))closeModal('roleModal');
   });
   $('#roleBoard').addEventListener('click',e=>{
     const q=e.target.closest('[data-goto]');if(q)focusSpeech(q.dataset.goto);
-    const del=e.target.closest('[data-note-delete]');if(del){state.roleNotes=state.roleNotes.filter(n=>n.id!==del.dataset.noteDelete);save();renderRoles();}
+    const del=e.target.closest('[data-note-delete]');if(del)deleteRoleNote(del.dataset.noteDelete);
   });
   document.addEventListener('paste',e=>{
     if(!$('#ocrModal').classList.contains('open'))return;

@@ -15,6 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
+ saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,
  cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
@@ -24,6 +25,98 @@ vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../fl
 const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
+test('手动职业在席位和档案同步显示，修改、删除不会影响自报或评分',()=>{
+  const id=t.state.players[0].id;say(1,'我是工程师');const score=t.analysis.scores.get(id);
+  assert(t.saveRoleNote(id,'侦探'));assert(elements.get('#playersGrid').innerHTML.includes('标记：侦探'));
+  assert(elements.get('#playersGrid').innerHTML.includes('自称 工程师'));
+  assert(elements.get('#roleBoard').innerHTML.includes('手动笔记：侦探'));
+  assert(!t.analysis.claims.some(c=>c.role==='侦探'));assert.equal(t.analysis.scores.get(id),score);
+  t.saveRoleNote(id,'警长');assert(!elements.get('#playersGrid').innerHTML.includes('标记：侦探'));
+  t.deleteRoleNote(t.state.roleNotes[0].id);assert(!elements.get('#playersGrid').innerHTML.includes('标记：警长'));
+  assert(elements.get('#playersGrid').innerHTML.includes('自称 工程师'));
+});
+test('手动职业清空、别名、自定义、刷新恢复及转义',()=>{
+  const id=t.state.players[0].id;assert(!t.saveRoleNote('不存在','警长'));
+  t.saveRoleNote(id,'静音鸭');assert.equal(t.state.roleNotes[0].role,'静语者');
+  t.loadState();t.renderAll();assert(elements.get('#playersGrid').innerHTML.includes('标记：静语者'));
+  t.saveRoleNote(id,'<img onerror=alert(1)>');assert(!elements.get('#playersGrid').innerHTML.includes('<img onerror='));
+  assert(t.roleNames().includes('<img onerror=alert(1)>'));
+  t.saveRoleNote(id,'');assert.equal(t.state.roleNotes.length,0);assert(!elements.get('#playersGrid').innerHTML.includes('标记：'));
+});
+test('职业池按阵营列出并保留模式、自定义与英文别名',()=>{
+  t.state.settings.customRoles=['自定义身份'];t.openRoleModal(t.state.players[0].id);
+  const options=elements.get('#rolePreset').innerHTML;
+  for(const name of ['鹅阵营','鸭阵营','中立阵营','腐化模式','自定义身份','巫医','寄生虫','剑士'])assert(options.includes(name),name);
+  for(const [alias,role] of [['灵媒','通灵'],['静音鸭','静语者'],['食尸鸭','食鸟鸭'],['大嘴','鹈鹕'],['Witch Doctor','巫医'],['Carrier','携带者'],['Swordsman','剑士'],['Clown','小丑'],['Dodo','呆呆鸟']])assert.equal(t.canonicalRole(alias),role);
+  assert.notEqual(t.canonicalRole('小丑'),t.canonicalRole('呆呆'));assert.notEqual(t.canonicalRole('验尸官'),t.canonicalRole('殡仪员'));
+});
+test('跳身份、底牌、这把拿牌和中英文职业统一',()=>{
+  for(const [text,role] of [['我跳警长','警长'],['我报个工程师','工程师'],['我底牌是大白鹅','鹅'],['我这把拿的静音鸭','静语者'],['我这局是灵媒','通灵'],["I'm Witch Doctor",'巫医'],['我是大嘴','鹈鹕'],['我拿警长牌','警长'],['我是一张工程师牌','工程师'],['我是巫医啊','巫医']]){
+    const claims=t.extractClaims(text,t.state.players[0].id,1,'x');assert(claims.some(c=>c.type==='role'&&c.role===role),text);
+  }
+  say(1,'我跳正义');say(1,'我是正义使者');assert(!t.analysis.evidence.some(e=>e.type==='身份改口'));
+});
+test('引用、跨逗号假设、问句和否定不生成新增事实',()=>{
+  for(const text of ['2号说，我跳警长','如果我是侦探，我验2号有刀','我是警长吗？','我不跳工程师','我没验2号有刀','不是我验2号有刀','不是我验2号没刀','我没说我验2号没刀','我不保2号','我不打算出2号','我没看到2号面刀3号','我感觉2号吞了3号','我是工程师的保镖','我给2号炸弹']){
+    const claims=t.extractClaims(text,t.state.players[0].id,1,'x');assert(!claims.some(c=>['role','check','clear','vote','kill','eat'].includes(c.type)),text);
+  }
+  const claims=t.extractClaims('2号说，我是警长。我是工程师',t.state.players[0].id,1,'x');assert.equal(claims.filter(c=>c.type==='role').map(c=>c.role).join(','),'工程师');
+});
+test('归票、弃票、保人和验刀独立记录且不直接定阵营',()=>{
+  for(const text of ['我归票2号','这轮出3号','我弃票','我不投票','我保2号','3号是金水','我验2号有刀','我验了3号没刀'])say(1,text);
+  assert.equal(t.analysis.claims.filter(c=>c.type==='vote').length,4);
+  assert.equal(t.analysis.claims.filter(c=>c.type==='clear').length,2);
+  assert.equal(t.analysis.claims.filter(c=>c.type==='check').map(c=>c.outcome).join(','),'有刀,无刀');
+  assert([...t.analysis.scores.values()].every(s=>s===0));assert.equal(t.analysis.vote.playerId,null);
+  for(const type of ['投票意向','保人说法','验刀说法'])assert(t.analysis.evidence.some(e=>e.type===type),type);
+  assert(t.analysis.evidence.filter(e=>e.type==='验刀说法').every(e=>e.detail.includes('不是阵营查验')));
+  assert(t.analysis.evidence.every(e=>e.informational));assert(elements.get('#evidenceList').innerHTML.includes('>线索</span>'));
+});
+test('吃尸、吞人和面刀分开，吃尸不生成刀人指认',()=>{
+  say(1,'我看到2号吃了3号的尸体');say(1,'我看到4号吞了5号');say(1,'我看到6号面刀7号');
+  assert.equal(t.analysis.claims.filter(c=>c.type==='eat').length,2);
+  const kills=t.analysis.claims.filter(c=>c.type==='kill');assert.equal(kills.length,1);assert.equal(kills[0].killerId,t.state.players[5].id);assert.equal(kills[0].victimId,t.state.players[6].id);
+  assert.equal(t.analysis.scores.get(t.state.players[1].id),0);assert.equal(t.analysis.scores.get(t.state.players[3].id),0);
+  say(1,'我被2号吞了');assert(t.analysis.claims.some(c=>c.type==='eat'&&c.targetId===t.state.players[1].id&&c.victimId===t.state.players[0].id));
+});
+test('拉铃、技能状态和单方对跳保留原话，不替别人报职业',()=>{
+  for(const text of ['我拉铃了','我报尸','我被禁言了','我被变声了','我身上有炸弹','我被吞了','我和2号对跳警长'])say(1,text);
+  assert.equal(t.analysis.claims.filter(c=>c.type==='report').length,2);
+  assert.equal(t.analysis.claims.filter(c=>c.type==='ability').length,4);
+  assert(t.analysis.claims.some(c=>c.type==='roleChallenge'&&c.role==='警长'));
+  assert(!t.analysis.claims.some(c=>c.type==='role'));assert([...t.analysis.scores.values()].every(s=>s===0));
+  assert(t.analysis.evidence.every(e=>e.quotes.every(q=>t.state.speeches.some(s=>s.id===q.speechId))));
+});
+test('自述钻管道识别，工程师仍不因钻管道加分',()=>{
+  say(1,'我跳工程师，我刚才钻了管道');assert(t.analysis.claims.some(c=>c.type==='vent'&&c.targetId===t.state.players[0].id));
+  assert.equal(t.analysis.scores.get(t.state.players[0].id),0);
+});
+test('猜测结伴不算互保，同行不被强行判为刀人矛盾',()=>{
+  say(1,'我好像和2号在一起');say(2,'我和1号在一起');
+  assert(![...t.analysis.reasons.values()].flat().some(x=>x.includes('降低嫌疑')));
+  t.reset();say(1,'报警时我和2号在一起');say(3,'报警时2号刀了4号');
+  assert(!t.analysis.evidence.some(e=>e.type==='刀人与担保冲突'));
+  assert(t.analysis.evidence.some(e=>e.type==='刀人与同行线索'));
+  assert.equal(t.analysis.scores.get(t.state.players[2].id),0);
+});
+test('本局手动标记和自报职业的别名优先传入语音热词，仍保持160词上限',()=>{
+  t.state.players[0].name='玩家优先热词';t.saveRoleNote(t.state.players[0].id,'巫医');say(2,'我是静音鸭');
+  const words=t.cloudHotwords();assert.equal(words[0],'玩家优先热词');
+  for(const word of ['巫医','静语者','静音鸭','验刀','金水','归票','禁言'])assert(words.includes(word),word);
+  assert(words.length<=160);assert(words.indexOf('巫医')<words.indexOf('过麦'));
+});
+test('普通同行与不同轮次同行不被拼成击杀时间证据',()=>{
+  say(1,'我和2号在一起');say(3,'2号刀了4号');assert(!t.analysis.evidence.some(e=>e.type==='刀人与同行线索'));
+  t.reset();say(1,'报警时我和2号在一起');t.endMeeting();t.beginMeeting();say(3,'报警时2号刀了4号');
+  assert(!t.analysis.evidence.some(e=>e.type==='刀人与同行线索'));
+});
+test('恋人和决斗呆呆允许两人自报，超过两人才提示核对数量',()=>{
+  for(const role of ['恋人','决斗呆呆鸟']){
+    t.reset();say(1,'我是'+role);say(2,'我是'+role);
+    assert(!t.analysis.evidence.some(e=>e.type==='身份撞车'));
+    say(3,'我是'+role);assert(t.analysis.evidence.some(e=>e.type==='身份撞车'&&e.title.includes('超过两人')));
+  }
+});
 test('每轮可重新排麦；历史职业身份与地点仍归原玩家',()=>{
   const ids=t.state.players.map(p=>p.id);
   say(2,'我是工程师，我在厨房');t.endMeeting();
