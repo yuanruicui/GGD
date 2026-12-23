@@ -840,6 +840,7 @@ input,select,textarea{outline:none}
           <label for="audioGain">轻声增益 <output id="audioGainLabel">2×</output></label>
           <input id="audioGain" type="range" min="1" max="6" step="0.5" value="2" aria-label="轻声增益">
           <div class="tip" id="audioHelp"></div>
+          <div class="tip" id="sharedAudioControls" hidden><span id="sharedAudioStatus" role="status"></span> <button class="btn sm" id="releaseSharedAudio">结束共享</button></div>
         </details>
         <div class="rec-mobile-nav">
           <button class="btn sm" id="mobilePrevBtn">‹ 上一位</button>
@@ -1694,7 +1695,7 @@ function sharedAudioHelp() {
   const platformHelp=platform==='mac'
     ?'Mac 建议使用最新版 Chrome（141+，macOS 14.2+），在系统设置 → 隐私与安全性 → 屏幕与系统音频录制中允许浏览器；Safari 不支持此方式。'
     :platform==='windows'?'Windows 请用最新版 Chrome / Edge。':'请用支持系统声音共享的桌面 Chrome / Edge。';
-  return platformHelp+' 开始时选「整个屏幕」，开启「共享系统音频 / 同时共享音频」，不要选浏览器标签页。可以戴耳机；系统音频可能包含其他应用声音，建议关闭音乐和通知。页面只上传音频，不上传画面。';
+  return platformHelp+' 首次开始时选「整个屏幕」，开启「共享系统音频 / 同时共享音频」，不要选浏览器标签页。本局暂停或换轮可复用共享，点「结束共享」可释放。可以戴耳机；系统音频可能包含其他应用声音，建议关闭音乐和通知。页面只上传音频，不上传画面。';
 }
 function audioInputHelp() {
   if(state.settings.scene==='pc_phone')return '当前使用手机麦克风。电脑请外放声音，手机靠近音箱；戴耳机时手机无法直接听到队友。保持页面前台，锁屏或切应用可能中断转写。';
@@ -1705,7 +1706,36 @@ function audioPermissionError(e,shared) {
   if(shared&&['NotAllowedError','NotReadableError','AbortError'].includes(e.name))return '共享已取消或系统未允许采音。'+sharedAudioHelp();
   return e.name==='NotAllowedError'?'麦克风权限被拒绝，请允许后重试':e.message||'声音采集失败';
 }
-async function captureDesktopAudio() {
+let desktopAudioStream=null,desktopAudioOwner=null,desktopAudioGeneration=0;
+function renderSharedAudio() {
+  $('#sharedAudioControls').hidden=!desktopAudioStream;
+  $('#sharedAudioStatus').textContent=wantListen&&!cloudSession?.finishing?'共享已连接 · 正在记录':'共享已保留 · 已暂停上传声音，再次记录无需重选';
+}
+function releaseDesktopAudio() {
+  const stream=desktopAudioStream;desktopAudioStream=null;desktopAudioOwner=null;desktopAudioGeneration++;
+  stream?.getTracks().forEach(t=>t.stop());renderSharedAudio();
+}
+function releaseAudioInput(session) {
+  session?.stopWatching?.();
+  const stream=session?.stream;if(!stream)return;
+  if(stream===desktopAudioStream){
+    // 仅当前使用者可暂停共享，避免迟到的旧启动流程关掉新一轮声音。
+    if(desktopAudioOwner===session)stream.getAudioTracks().forEach(t=>t.enabled=false);
+  }else stream.getTracks().forEach(t=>t.stop());
+}
+function watchAudioInput(session,onEnded) {
+  const tracks=session.stream.getTracks();tracks.forEach(t=>t.addEventListener('ended',onEnded));
+  session.stopWatching=()=>tracks.forEach(t=>t.removeEventListener?.('ended',onEnded));
+}
+function endDesktopSharing() {
+  stopMic();releaseDesktopAudio();renderRecorder();
+}
+async function captureDesktopAudio(isCurrent=()=>true,owner=null) {
+  if(desktopAudioStream&&desktopAudioStream.getTracks().every(t=>t.readyState==='live')){
+    desktopAudioOwner=owner;desktopAudioStream.getAudioTracks().forEach(t=>t.enabled=true);
+    return desktopAudioStream;
+  }
+  releaseDesktopAudio();const generation=desktopAudioGeneration;
   if(desktopAudioPlatform()==='mobile'||!navigator.mediaDevices?.getDisplayMedia)
     throw Error(sharedAudioHelp());
   let stream;
@@ -1720,6 +1750,12 @@ async function captureDesktopAudio() {
     if(stream.getVideoTracks?.().some(t=>t.getSettings?.().displaySurface==='browser'))
       throw Error('选中了浏览器标签页，无法收到 GGD 客户端声音。请重试，选择「整个屏幕」并勾选共享系统音频。');
     if(!stream.getAudioTracks().length)throw Error('共享内容没有音轨。'+sharedAudioHelp());
+    if(!isCurrent()||generation!==desktopAudioGeneration)throw Error('本次共享已取消');
+    desktopAudioStream=stream;desktopAudioOwner=owner;
+    stream.getTracks().forEach(t=>t.addEventListener('ended',()=>{
+      if(desktopAudioStream===stream)releaseDesktopAudio();
+    }));
+    renderSharedAudio();
     return stream;
   }catch(e){stream?.getTracks().forEach(t=>t.stop());throw Error(audioPermissionError(e,true));}
 }
@@ -1776,7 +1812,7 @@ function applyCloudResult(s,utterances,channel=s) {
 }
 function disposeCloud(s) {
   if(!s)return;
-  clearTimeout(s.timer);s.stream?.getTracks().forEach(t=>t.stop());
+  clearTimeout(s.timer);releaseAudioInput(s);
   for(const c of s.channels||[]){clearTimeout(c.timer);clearTimeout(c.rollover);c.done=true;c.socket.close();}
   if(s.processor){s.processor.port.onmessage=null;s.processor.disconnect();}
   s.input?.disconnect();s.socket?.close();
@@ -1785,7 +1821,7 @@ function disposeCloud(s) {
 function completeCloud(s,error='') {
   if(cloudSession!==s)return;
   const after=s.after;
-  stopMic(true);lastRecordError=error;renderRecorder();
+  stopMic(true,!error&&s.ready);lastRecordError=error;renderRecorder();
   if(error)toast(error,'warn',5000);
   if(after)after();
 }
@@ -1798,7 +1834,7 @@ function finishCloudRecording(after) {
     clearTimeout(c.rollover);
     if(!c.ready){c.done=true;clearTimeout(c.timer);c.socket.close();}
   }
-  s.finishing=true;s.stream.getTracks().forEach(t=>t.stop());s.input.disconnect();
+  s.finishing=true;releaseAudioInput(s);s.input.disconnect();
   s.processor.port.postMessage('flush');
   clearTimeout(s.timer);s.timer=setTimeout(()=>completeCloud(s,'末句校正超时；已确认记录保留，请核对最后一句'),15000);
   renderRecorder();
@@ -1898,15 +1934,15 @@ async function startCloudRecognition() {
     const resumed=s.context.resume();
     resumed.catch(()=>{});
     const stream=state.settings.audioSource==='shared'
-      ?await captureDesktopAudio()
+      ?await captureDesktopAudio(active,s)
       :await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:true,autoGainControl:true},video:false});
-    if(!active()){stream.getTracks().forEach(t=>t.stop());return;}
     s.stream=stream;
-    stream.getTracks().forEach(t=>t.addEventListener('ended',()=>{
+    if(!active()){releaseAudioInput(s);return;}
+    watchAudioInput(s,()=>{
       if(!active()||s.finishing)return;
       if(s.ready){toast('声音共享或设备已断开，正在收尾；结束后可重新开启','warn');finishCloudRecording();}
       else completeCloud(s,'声音共享或设备已断开，请重新开启');
-    }));
+    });
     await resumed;
     if(!stream.getAudioTracks().length)throw Error('没有音轨，请确认麦克风或共享音频');
     if(!s.context.audioWorklet)throw Error('浏览器不支持音频处理，请更新浏览器');
@@ -1927,7 +1963,7 @@ let audioSession = null;
 let audioGeneration = 0;
 function disposeAudio(session) {
   if (!session) return;
-  session.stream?.getTracks().forEach(t => t.stop());
+  releaseAudioInput(session);
   session.output?.stream.getTracks().forEach(t => t.stop());
   if (session.context) Promise.resolve(session.context.close()).catch(()=>{});
 }
@@ -1951,7 +1987,7 @@ async function prepareAudio(r, generation) {
     if (!navigator.mediaDevices) throw Error('无法获取音频，请通过 HTTPS 或 localhost 打开');
     const shared = state.settings.audioSource === 'shared';
     session.stream = shared
-      ? await captureDesktopAudio()
+      ? await captureDesktopAudio(()=>generation===audioGeneration&&wantListen&&recog===r,session)
       : await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
     if (generation !== audioGeneration || !wantListen || recog !== r) { disposeAudio(session); return; }
     if (!session.stream.getAudioTracks().length) throw Error('输入没有音轨，请检查声音设备');
@@ -1968,9 +2004,9 @@ async function prepareAudio(r, generation) {
     await session.context.resume();
     if (generation !== audioGeneration || !wantListen || recog !== r) { disposeAudio(session); return; }
     audioSession=session;
-    session.stream.getTracks().forEach(t=>t.addEventListener('ended',()=>{
+    watchAudioInput(session,()=>{
       if(audioSession===session)failAudio('声音共享或设备已断开，请重新开启记录');
-    }));
+    });
     startRecognitionInput(r);
   } catch(e) {
     disposeAudio(session);
@@ -2086,7 +2122,7 @@ function endMeeting() {
   state.meetingActive = false;
   state.startedAt = null;
   state.turnOrder=[];state.activeSpeakerId=null;$('#turnInput').value='';
-  stopMic(true);
+  stopMic(true,true);
   if (demoRun) stopDemo();
   save();
   renderAll();
@@ -2131,7 +2167,7 @@ function releaseWakeLock() {
   wakeLock = null;
 }
 
-function stopMic(silent = false) {
+function stopMic(silent = false, keepShared = !silent) {
   if(cloudSession&&!silent){finishCloudRecording();return;}
   const cloud=cloudSession;cloudSession=null;disposeCloud(cloud);
   wantListen = false;
@@ -2139,6 +2175,8 @@ function stopMic(silent = false) {
   const session = audioSession;
   audioSession = null;
   disposeAudio(session);
+  if(keepShared)desktopAudioStream?.getAudioTracks().forEach(t=>t.enabled=false);
+  else releaseDesktopAudio();
   clearTimeout(restartTimer);
   clearTimeout(silenceTimer);
   turnHasSpeech = false;
@@ -2362,6 +2400,7 @@ function renderRecorder() {
   $('#cloudSettings').style.display=state.settings.asrProvider==='doubao'?'block':'none';
   $('#asrServer').value=state.settings.asrServer;$('#asrServer').disabled=wantListen;$('#asrPassword').disabled=wantListen;
   if(!cloudSession)$('#cloudLevel').textContent='输入音量：未开启';
+  renderSharedAudio();
 }
 
 // ==================== 发言解析 ====================
@@ -3271,7 +3310,7 @@ function openSceneModal() {
 
 function selectScene(scene) {
   if(!['pc','pc_phone','phone_second','phone_local'].includes(scene))return;
-  if(['phone_local','pc_phone'].includes(scene))stopMic(true);
+  if(scene!==state.settings.scene||['phone_local','pc_phone'].includes(scene))stopMic(true);
   if(scene==='pc_phone')state.settings.audioSource='browser';
   state.settings.scene = scene;
   state.settings.sceneSet = true;
@@ -4385,6 +4424,7 @@ function bindEvents() {
   });
   $('#ocrPreview').addEventListener('change',e=>{if(e.target.closest('input[data-ocr]'))refreshOcrRoster();});
   $('#audioSource').addEventListener('change',e=>{stopMic(true);state.settings.audioSource=e.target.value;save();renderRecorder();});
+  $('#releaseSharedAudio').addEventListener('click',endDesktopSharing);
   $('#asrProvider').addEventListener('change',e=>{stopMic(true);state.settings.asrProvider=e.target.value;save();renderRecorder();});
   $('#asrServer').addEventListener('change',e=>{state.settings.asrServer=e.target.value.trim().slice(0,300);save();});
   $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);const session=cloudSession||audioSession;if(session?.gain)session.gain.gain.setTargetAtTime(state.settings.audioGain,session.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
@@ -4625,6 +4665,7 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && wantListen) requestWakeLock();
   });
+  window.addEventListener('pagehide',()=>{stopMic(true);renderRecorder();});
 
   window.addEventListener('hashchange', () => {
     const tab = (location.hash || '').replace('#', '');

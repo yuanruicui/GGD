@@ -15,7 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
- cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
+ cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
  composeOcrRoster,setOcrResults,loadSelfProfile,saveSelfProfile,refreshOcrRoster,get selfProfile(){return selfProfile},setSelfProfile(p){selfProfile=p},get ocrRows(){return ocrPreviewRows},get ocrRawResults(){return ocrRawResults}
@@ -626,24 +626,41 @@ test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
   t.reset();t.state.settings.audioSource='enhanced';t.startMic();t.stopMic();
   let released=false;finishPermission({getTracks:()=>[{stop(){released=true}}]});await new Promise(setImmediate);
   assert(released);assert.equal(t.audioSession,null);assert.equal(t.listening,false);passed++;console.log('PASS 取消录音后迟到的授权释放音轨');
-  let closed=0,stopped=0;const track=()=>({kind:'audio',readyState:'live',stop(){stopped++;this.readyState='ended'},addEventListener(){}});
-  const sourceTrack=track(),outputTrack=track();
+  let closed=0,stopped=0;const track=()=>({kind:'audio',readyState:'live',enabled:true,listeners:new Set(),stop(){stopped++;this.readyState='ended'},addEventListener(_,fn){this.listeners.add(fn)},removeEventListener(_,fn){this.listeners.delete(fn)},end(){this.readyState='ended';for(const fn of [...this.listeners])fn()}});
+  const sourceTrack=track();let outputTrack;
   const parameter=()=>({value:0,setTargetAtTime(){}});
   const audioNode=()=>({connect(next){return next},disconnect(){}});
   ctx.AudioContext=class {
     createMediaStreamSource(){return audioNode()}createBiquadFilter(){return {...audioNode(),frequency:parameter()}}
     createGain(){return {...audioNode(),gain:parameter()}}
     createDynamicsCompressor(){return {...audioNode(),threshold:parameter(),knee:parameter(),ratio:parameter(),attack:parameter(),release:parameter()}}
-    createMediaStreamDestination(){return {...audioNode(),stream:{getAudioTracks:()=>[outputTrack],getTracks:()=>[outputTrack]}}}
+    createMediaStreamDestination(){const output=outputTrack=track();return {...audioNode(),stream:{getAudioTracks:()=>[output],getTracks:()=>[output]}}}
     resume(){return Promise.resolve()}close(){closed++;return Promise.resolve()}
   };
-  let displayOptions;
-  ctx.navigator.mediaDevices={getDisplayMedia:async options=>{displayOptions=options;return {getTracks:()=>[sourceTrack],getAudioTracks:()=>[sourceTrack]}}};
+  let displayOptions,displayRequests=0;
+  ctx.navigator.mediaDevices={getDisplayMedia:async options=>{displayOptions=options;displayRequests++;return {getTracks:()=>[sourceTrack],getAudioTracks:()=>[sourceTrack]}}};
   t.reset();t.state.settings.audioSource='shared';t.startMic();const r=t.recog;let received;
   r.start=track=>{received=track;r.onstart()};await new Promise(setImmediate);
   assert.equal(received,outputTrack);assert.notEqual(received,sourceTrack);assert.equal(t.audioSession.gain.gain.value,2);
   assert.equal(displayOptions.systemAudio,'include');assert.equal(displayOptions.audio.suppressLocalAudioPlayback,false);
-  t.stopMic();assert.equal(closed,1);assert.equal(stopped,2);passed++;console.log('PASS 共享输入增强后的音轨真正传入识别，停止释放全部资源');
+  t.stopMic();assert.equal(closed,1);assert.equal(stopped,1);assert.equal(sourceTrack.enabled,false);assert.equal(sourceTrack.readyState,'live');
+  assert(elements.get('#sharedAudioStatus').textContent.includes('已暂停上传'));assert.equal(sourceTrack.listeners.size,1);
+  t.startMic();await new Promise(setImmediate);assert.equal(displayRequests,1);assert.equal(sourceTrack.enabled,true);
+  assert.equal(t.audioSession.stream.getAudioTracks()[0],sourceTrack);
+  t.endDesktopSharing();assert.equal(sourceTrack.readyState,'ended');assert.equal(closed,2);assert.equal(elements.get('#sharedAudioControls').hidden,true);
+  passed++;console.log('PASS 浏览器识别暂停断开处理，继续复用授权，结束共享释放全部资源');
+  t.reset();t.state.settings.audioSource='shared';const raceTrack=track();let raceRequests=0,resumeCount=0,resolveOldResume;
+  ctx.navigator.mediaDevices={getDisplayMedia:async()=>{raceRequests++;return {getTracks:()=>[raceTrack],getAudioTracks:()=>[raceTrack]}}};
+  const normalResume=ctx.AudioContext.prototype.resume;
+  ctx.AudioContext.prototype.resume=function(){return ++resumeCount===1?new Promise(resolve=>resolveOldResume=resolve):Promise.resolve()};
+  try{
+    t.startMic();await new Promise(setImmediate);t.stopMic();assert.equal(raceTrack.enabled,false);
+    t.startMic();await new Promise(setImmediate);assert.equal(raceRequests,1);assert.equal(raceTrack.enabled,true);
+    const current=t.audioSession;resolveOldResume();await new Promise(setImmediate);
+    assert.equal(t.audioSession,current);assert.equal(raceTrack.enabled,true);assert.equal(raceTrack.readyState,'live');
+    t.stopMic(true);assert.equal(raceTrack.readyState,'ended');
+  }finally{ctx.AudioContext.prototype.resume=normalResume;}
+  passed++;console.log('PASS 快速暂停重开时，迟到的旧音频启动不会关掉新一轮共享');
   ctx.navigator.mediaDevices={getDisplayMedia:async()=>({getTracks:()=>[track()],getAudioTracks:()=>[]})};
   t.reset();t.state.settings.audioSource='shared';t.startMic();await new Promise(setImmediate);
   assert.equal(t.listening,false);assert(elements.get('#recStatus').textContent.includes('没有音轨'));passed++;console.log('PASS 无共享音轨明确报错');
@@ -652,7 +669,6 @@ test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
     t.reset();const f=cloudFixture();t.stopMic();t.reset();
     ctx.AudioContext.prototype.audioWorklet={addModule:async()=>{}};
     const audio=track(),video=track();video.kind='video';video.getSettings=()=>({displaySurface:'monitor'});
-    const ended={};audio.addEventListener=(_,fn)=>ended.audio=fn;video.addEventListener=(_,fn)=>ended.video=fn;
     ctx.navigator.mediaDevices={getDisplayMedia:async options=>{displayOptions=options;return {getTracks:()=>[audio,video],getAudioTracks:()=>[audio],getVideoTracks:()=>[video]}}};
     t.state.settings.asrProvider='doubao';t.state.settings.audioSource='shared';
     elements.get('#asrServer').value='https://fixture';elements.get('#asrPassword').value='fixture-password';
@@ -660,12 +676,32 @@ test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
     assert.equal(f.sockets.length,2);assert.equal(displayOptions.systemAudio,'include');
     assert.equal(displayOptions.windowAudio,'system');assert.equal(displayOptions.video.displaySurface,'monitor');
     assert.equal(displayOptions.audio.suppressLocalAudioPlayback,false);
-    ws.onopen();ws.message({type:'ready'});ended.video();
+    ws.onopen();ws.message({type:'ready'});video.end();
     assert(t.listening);assert.equal(audio.readyState,'ended');assert.equal(video.readyState,'ended');
     ws.message({type:'result',utterances:[{text:'最后一句',start_time:0,end_time:500,definite:true}]});
     ws.message({type:'done'});assert.equal(t.listening,false);assert.equal(t.state.speeches[0].text,'最后一句');
     passed++;console.log('PASS '+platform+' 豆包共享无需麦克风权限，停止共享画面保留末句');
   }
+  t.reset();const reuse=cloudFixture();t.stopMic(true);t.reset();let sharedRequests=0;
+  const sharedAudio=track(),sharedVideo=track();sharedVideo.kind='video';sharedVideo.getSettings=()=>({displaySurface:'monitor'});
+  ctx.navigator.mediaDevices={getDisplayMedia:async()=>{sharedRequests++;return {getTracks:()=>[sharedAudio,sharedVideo],getAudioTracks:()=>[sharedAudio],getVideoTracks:()=>[sharedVideo]}}};
+  t.state.settings.asrProvider='doubao';t.state.settings.audioSource='shared';
+  const beginCloud=async()=>{elements.get('#asrServer').value='https://fixture';elements.get('#asrPassword').value='fixture-password';await t.startCloudRecognition();const ws=reuse.sockets.at(-1);ws.onopen();ws.message({type:'ready'});return ws;};
+  let reuseSocket=await beginCloud();t.endMeeting();assert.equal(sharedAudio.enabled,false);assert.equal(sharedAudio.readyState,'live');
+  reuseSocket.message({type:'done'});assert(!t.listening);assert.equal(t.state.meetingActive,false);assert.equal(reuseSocket.readyState,3);
+  assert.equal(sharedAudio.listeners.size,1);assert.equal(sharedVideo.listeners.size,1);
+  reuseSocket=await beginCloud();assert.equal(sharedRequests,1);assert.equal(sharedAudio.enabled,true);
+  t.stopMic();reuseSocket.message({type:'done'});assert(!t.listening);assert.equal(sharedAudio.enabled,false);
+  reuseSocket=await beginCloud();assert.equal(sharedRequests,1);
+  t.endDesktopSharing();assert.equal(sharedAudio.readyState,'ended');assert.equal(sharedVideo.readyState,'ended');
+  reuseSocket.message({type:'done'});assert(!t.listening);
+  passed++;console.log('PASS 豆包跨轮和暂停复用一次共享，暂停关闭连接，主动结束释放声音和画面');
+  t.reset();let stoppedStream;
+  ctx.navigator.mediaDevices={getDisplayMedia:async()=>{const a=track(),v=track();v.kind='video';return stoppedStream={getTracks:()=>[a,v],getAudioTracks:()=>[a],getVideoTracks:()=>[v]}}};
+  await t.captureDesktopAudio();t.newGame();assert(stoppedStream.getTracks().every(x=>x.readyState==='ended'));
+  await t.captureDesktopAudio();t.selectScene('pc_phone');assert(stoppedStream.getTracks().every(x=>x.readyState==='ended'));
+  await t.captureDesktopAudio();stoppedStream.getVideoTracks()[0].end();assert.equal(elements.get('#sharedAudioControls').hidden,true);
+  passed++;console.log('PASS 新局、换场景和浏览器撤销授权清理保留共享');
   for(const surface of ['browser','monitor']){
     const audio=track(),video=track();video.getSettings=()=>({displaySurface:surface});
     ctx.navigator.mediaDevices={getDisplayMedia:async()=>({getTracks:()=>[audio,video],getAudioTracks:()=>surface==='browser'?[audio]:[],getVideoTracks:()=>[video]})};
