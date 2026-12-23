@@ -3,13 +3,15 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#090b10">
+<meta name="theme-color" content="#090b10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>鹅鸭杀 · 会议记录官 v3 · 地图与身份</title>
 <style>
 /* ========== 基础 ========== */
 :root{
+  color-scheme:dark;
   --bg:#090b10;
   --surface:#0f131b;
   --surface-2:#141a24;
@@ -18,7 +20,7 @@
   --line-strong:rgba(255,255,255,.13);
   --text:#e9eef7;
   --text-2:#b7c0d0;
-  --muted:#7d8799;
+  --muted:#9aa6b8;
   --accent:#5eead4;
   --accent-dim:rgba(94,234,212,.12);
   --danger:#fb7185;
@@ -26,9 +28,24 @@
   --warn:#fbbf24;
   --warn-dim:rgba(251,191,36,.12);
   --ok:#34d399;
+  --blue:#93c5fd;
+  --accent-ink:#062a25;
+  --chrome:rgba(9,11,16,.92);
   --radius:12px;
   --radius-sm:8px;
   --mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media(prefers-color-scheme:light){
+  :root{
+    color-scheme:light;
+    --bg:#f5f6f8;--surface:#ffffff;--surface-2:#f0f2f5;--surface-3:#e5e9ef;
+    --line:rgba(25,35,50,.12);--line-strong:rgba(25,35,50,.24);
+    --text:#182230;--text-2:#354154;--muted:#536071;
+    --accent:#006b5b;--accent-dim:rgba(0,107,91,.08);--accent-ink:#ffffff;
+    --danger:#b4233d;--danger-dim:rgba(180,35,61,.07);
+    --warn:#805600;--warn-dim:rgba(128,86,0,.07);--ok:#146b45;
+    --blue:#245d9e;--chrome:rgba(245,246,248,.94);
+  }
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
@@ -55,7 +72,7 @@ input,select,textarea{outline:none}
   position:sticky;top:0;z-index:50;
   display:flex;align-items:center;gap:20px;
   padding:12px 22px;
-  background:rgba(9,11,16,.88);
+  background:var(--chrome);
   backdrop-filter:blur(14px);
   border-bottom:1px solid var(--line);
 }
@@ -89,7 +106,7 @@ input,select,textarea{outline:none}
 /* ========== 按钮 ========== */
 .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:7px;
-  height:34px;padding:0 13px;
+  height:38px;padding:0 13px;
   border-radius:var(--radius-sm);
   border:1px solid var(--line-strong);
   background:var(--surface-2);
@@ -98,18 +115,18 @@ input,select,textarea{outline:none}
   transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease;
   white-space:nowrap;
 }
-.btn:hover{background:var(--surface-3);color:var(--text);border-color:rgba(255,255,255,.2)}
+.btn:hover{background:var(--surface-3);color:var(--text);border-color:var(--line-strong)}
 .btn:active{transform:translateY(1px)}
 .btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
 .btn.primary{
-  background:var(--accent);border-color:var(--accent);color:#062a25;font-weight:650;
+  background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:650;
 }
-.btn.primary:hover{background:#7df0dd;border-color:#7df0dd;color:#062a25}
+.btn.primary:hover{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);filter:brightness(1.08)}
 .btn.danger{background:var(--danger-dim);border-color:rgba(251,113,133,.35);color:var(--danger)}
 .btn.danger:hover{background:rgba(251,113,133,.2)}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
 .btn.ghost:hover{background:var(--surface-2);border-color:var(--line);color:var(--text)}
-.btn.sm{height:28px;padding:0 9px;font-size:12px;border-radius:6px}
+.btn.sm{height:34px;padding:0 10px;font-size:.8125rem;border-radius:7px}
 .btn.block{width:100%}
 
 /* ========== 布局 ========== */
@@ -237,14 +254,14 @@ input,select,textarea{outline:none}
 .record-btn.on{
   background:rgba(251,113,133,.14);
   border-color:rgba(251,113,133,.45);
-  color:#ffb3bf;
+  color:var(--danger);
 }
 .record-btn .dot{width:8px;height:8px;background:var(--accent)}
 .record-btn.on .dot{background:var(--danger);animation:pulse 1.4s infinite}
 .rec-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-.rec-line{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:.875rem;color:var(--text);overflow-wrap:anywhere}
 .rec-line .who{color:var(--accent);font-weight:600}
-.rec-status{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec-status{font-size:.8125rem;color:var(--muted);line-height:1.65;white-space:normal;overflow-wrap:anywhere}
 .rec-status.err{color:var(--warn)}
 .rec-status.rec{color:var(--danger)}
 .rec-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -313,11 +330,11 @@ input,select,textarea{outline:none}
 .speech.conflict{background:rgba(251,113,133,.035)}
 .s-body{flex:1;min-width:0}
 .s-meta{display:flex;align-items:center;gap:7px;min-width:0}
-.s-who{font-size:12.5px;font-weight:650;color:var(--player-color,var(--text))}
+.s-who{font-size:12.5px;font-weight:650;color:var(--text)}
 .s-seat{font-size:10px;color:var(--muted);font-family:var(--mono)}
 .s-time{font-size:10px;color:var(--muted);font-family:var(--mono)}
 .s-tools{margin-left:auto;display:flex;align-items:center;gap:5px;opacity:0;transition:opacity .12s}
-.speech:hover .s-tools,.speech.pending .s-tools{opacity:1}
+.speech:hover .s-tools,.speech:focus-within .s-tools,.speech.pending .s-tools{opacity:1}
 .mini-select{
   height:23px;max-width:110px;padding:0 4px;
   background:var(--surface-3);border:1px solid var(--line-strong);
@@ -519,8 +536,21 @@ input,select,textarea{outline:none}
 .ocr-self-settings .field-row{margin-bottom:8px}
 .ocr-me{color:var(--accent);font-family:inherit;font-size:10px;display:block}
 .ocr-self-source{font-size:12px;color:var(--accent)}
-.audio-options{margin:10px 0;color:var(--text-2);font-size:12px}
-.audio-options select{max-width:100%;background:var(--surface-2);padding:6px;border:1px solid var(--line);border-radius:6px}
+.audio-options{margin:16px 0;padding:16px 0;border-block:1px solid var(--line);color:var(--text-2);font-size:.8125rem}
+.audio-options h2{font-size:.875rem;font-weight:650;margin-bottom:12px;color:var(--text)}
+.audio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.audio-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.audio-options label{color:var(--text-2);font-weight:500}
+.audio-options select,.audio-options input:not([type=range]){width:100%;min-width:0;min-height:42px;background:var(--surface-2);padding:9px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:.875rem}
+.audio-options input[type=range]{width:100%;min-height:32px;accent-color:var(--accent)}
+.audio-options .tip{font-size:.8125rem;line-height:1.65;color:var(--muted);overflow-wrap:anywhere;margin-top:8px}
+.audio-options summary{cursor:pointer;min-height:36px;padding:7px 0;color:var(--text-2)}
+.audio-advanced{margin-top:8px}
+#cloudSettings{margin-top:12px}
+#cloudLevel{color:var(--accent);font-variant-numeric:tabular-nums}
+#audioGainLabel{color:var(--accent);font-family:var(--mono);margin-left:6px}
+#sharedAudioControls:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;background:var(--accent-dim);border-radius:8px;color:var(--text-2)}
+#sharedAudioControls .btn{flex:none}
 
 /* ========== 历史 ========== */
 .history-list{display:flex;flex-direction:column;gap:8px}
@@ -542,7 +572,7 @@ input,select,textarea{outline:none}
   pointer-events:none;
   display:flex;align-items:center;gap:8px;
   padding:9px 14px;border-radius:8px;
-  background:#1b2230;border:1px solid var(--line-strong);
+  background:var(--surface-3);border:1px solid var(--line-strong);
   color:var(--text);font-size:12px;
   box-shadow:0 12px 32px rgba(0,0,0,.5);
   animation:toastIn .22s ease both;
@@ -674,7 +704,7 @@ input,select,textarea{outline:none}
   .mobile-tabs{
     display:grid;grid-template-columns:repeat(3,1fr);gap:6px;
     position:fixed;left:0;right:0;bottom:0;z-index:120;
-    background:rgba(11,14,20,.96);backdrop-filter:blur(12px);
+    background:var(--chrome);backdrop-filter:blur(12px);
     border-top:1px solid var(--line-strong);
     padding:6px 8px calc(6px + env(safe-area-inset-bottom));
   }
@@ -744,6 +774,46 @@ input,select,textarea{outline:none}
  .intel-controls label{min-width:120px}.role-board,.track-list{max-height:none}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
+/* 可读性与触控：保留对局工具的密度，给文字和操作留出空间。 */
+.panel-title{font-size:.8125rem;letter-spacing:.04em}
+.panel-sub,.roster-note,.count-row label,.count-row .hint,.p-seatnum,.p-claim,.s-seat,.s-time,.tag,.sus-reason,.ev-detail,.ev-sev,.ev-quote,.brief-line,.brief-vote .bv-label,.brief-vote .bv-detail,.field label,.field .tip,.scene-card p,.scene-hint,.map-note,.intel-controls label,.footer{font-size:.75rem}
+.s-text{font-size:.875rem;line-height:1.75}
+.p-seat{color:var(--text)}
+.p-score.t3,.sus-score.t3,.tag.role,.ev.low .ev-sev{color:var(--blue)}
+.tag.kill,.tag.vent,.tag.denyTogether{color:var(--danger)}
+.tag.accuse{color:var(--warn)}
+.tag.together,.tag.selfLoc,.tag.sawAt{color:var(--accent)}
+.tag.body,.tag.alone,.tag.defend{color:var(--text-2)}
+.ev-quote{background:var(--surface)}
+.ev-quote:hover{background:var(--surface-3)}
+.switch{font-size:.8125rem;min-height:36px;gap:8px}
+.switch input{width:36px;height:22px;border-radius:14px}
+.switch input::after{width:16px;height:16px}
+.switch input:checked::after{transform:translateX(14px)}
+.icon-btn{width:30px;height:30px;font-size:.8125rem}
+.mini-select{height:32px;font-size:.75rem}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
+summary{cursor:pointer}
+@media(hover:none){.s-tools{opacity:1}}
+@media(max-width:860px),(pointer:coarse) and (max-width:1100px){
+  .audio-grid{grid-template-columns:1fr}
+  .audio-options select,.audio-options input:not([type=range]){font-size:1rem;min-height:44px}
+  .audio-options summary,.audio-options input[type=range]{min-height:44px}
+  .btn,.btn.sm,.topbar-actions .btn,.rec-mobile-nav .btn,.manual-row .btn,.speaker-chip,.map-pin,.role-marker,.mini-select,.count-row select{min-width:44px;min-height:44px}
+  summary{min-height:44px;align-content:center}
+  .icon-btn,.p-status,.p-seat,.evidence-filter button{min-width:44px;min-height:44px}
+  .switch{min-height:44px}
+  .rec-actions{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+  .rec-actions .switch{grid-column:span 3}.rec-actions .btn{grid-column:span 2}
+  .s-meta{flex-wrap:wrap;row-gap:4px}.s-tools{width:100%;margin-left:0}
+  .topbar{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  .app{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
+  .players-grid{grid-template-columns:1fr}
+  .player{min-height:64px}.p-claim{max-width:none}
+  .field input,.field select,.field textarea,.ocr-row input{min-height:44px}
+}
+@media(prefers-reduced-transparency:reduce){.topbar,.mobile-tabs{background:var(--bg);backdrop-filter:none}.modal{backdrop-filter:none}}
+@media(prefers-contrast:more){:root{--line:var(--muted);--line-strong:var(--text-2)}.panel,.audio-options{border-color:var(--line-strong)}}
 </style>
 </head>
 <body data-tab="live">
@@ -810,7 +880,7 @@ input,select,textarea{outline:none}
           </button>
           <div class="rec-info">
             <div class="rec-line">当前发言人 <span class="who" id="activeSpeakerName">未选择</span></div>
-            <div class="rec-status" id="recStatus">待机 · 点击开始后自动转写</div>
+            <div class="rec-status" id="recStatus" role="status" aria-live="polite">待机 · 点击开始后自动转写</div>
           </div>
           <div class="rec-actions">
             <label class="switch"><input type="checkbox" id="autoAdvance" checked><span>过麦切人</span></label>
@@ -820,28 +890,49 @@ input,select,textarea{outline:none}
             <button class="btn sm ghost mobile-only" id="sceneBtnMobile">场景</button>
           </div>
         </div>
-        <details class="audio-options" open><summary>声音输入与轻声增强</summary>
-          <label for="asrProvider">语音识别</label>
-          <select id="asrProvider"><option value="doubao">豆包云端 · 整句二次识别</option><option value="browser">浏览器识别</option></select>
+        <div class="live-box">
+          <div class="live-flag" id="liveFlag"><span class="dot on"></span>转写中</div>
+          <div class="live-hint" id="liveHint">点击「开始自动记录」，大家发言会自动转写并按座位轮换归属；也可以直接点左侧席位手动指定发言人。</div>
+          <div class="live-text" id="liveText"></div>
+        </div>
+        <div class="manual-row">
+          <input id="manualInput" autocomplete="off" aria-label="手动补录发言" placeholder="手动补录：输入发言，回车记到当前发言人">
+          <button class="btn" id="importBtn">整段粘贴</button>
+        </div>
+        <section class="audio-options" aria-labelledby="audioSettingsTitle">
+          <h2 id="audioSettingsTitle">录音设置</h2>
+          <div class="audio-grid">
+            <div class="audio-field"><label for="asrProvider">识别引擎</label>
+              <select id="asrProvider"><option value="doubao">豆包云端 · 整句二次识别</option><option value="browser">浏览器识别</option></select>
+            </div>
+            <div class="audio-field"><label for="audioSource">声音来源</label>
+              <select id="audioSource" aria-describedby="audioHelp">
+                <option value="enhanced">增强麦克风 / 虚拟音频输入</option>
+                <option value="shared">电脑内部声音 / GGD（戴耳机可用）</option>
+                <option value="browser">兼容模式：浏览器默认麦克风</option>
+              </select>
+            </div>
+          </div>
+          <div class="tip" id="audioHelp"></div>
           <div id="cloudSettings">
-            <label for="asrServer">云端服务地址（留空使用本站）</label>
-            <input id="asrServer" type="url" placeholder="https://你的识别服务域名" autocomplete="off">
-            <label for="asrPassword">服务访问口令（非豆包密钥，仅本页使用）</label>
-            <input id="asrPassword" type="password" autocomplete="off">
-            <div class="tip">开麦会上传声音及本局热词至豆包。停止时等待末句校正；换局会取消未确认结果。需部署后端并配置服务凭据。</div>
+            <div class="audio-field"><label for="asrPassword">服务访问口令</label>
+              <input id="asrPassword" type="password" autocomplete="off" placeholder="输入维护者提供的口令" aria-describedby="passwordHelp">
+            </div>
+            <div class="tip" id="passwordHelp">非豆包密钥，仅本页使用。开麦会上传声音及本局热词至豆包，停止时等待末句校正。</div>
+            <details class="audio-advanced"><summary>自定义服务地址</summary>
+              <div class="audio-field"><label for="asrServer">云端服务地址（留空使用本站）</label>
+                <input id="asrServer" type="url" placeholder="https://你的识别服务域名" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="tip">自行部署时填写已配置豆包凭据的后端地址。</div>
+            </details>
             <div class="tip" id="cloudLevel" role="status">输入音量：未开启</div>
           </div>
-          <label for="audioSource">声音来源</label>
-          <select id="audioSource">
-            <option value="enhanced">增强麦克风 / 虚拟音频输入</option>
-            <option value="shared">电脑内部声音 / GGD（戴耳机可用）</option>
-            <option value="browser">兼容模式：浏览器默认麦克风</option>
-          </select>
-          <label for="audioGain">轻声增益 <output id="audioGainLabel">2×</output></label>
-          <input id="audioGain" type="range" min="1" max="6" step="0.5" value="2" aria-label="轻声增益">
-          <div class="tip" id="audioHelp"></div>
+          <details class="audio-advanced"><summary>轻声增强</summary>
+            <label for="audioGain">输入增益 <output id="audioGainLabel" for="audioGain">2×</output></label>
+            <input id="audioGain" type="range" min="1" max="6" step="0.5" value="2" aria-label="轻声增益">
+          </details>
           <div class="tip" id="sharedAudioControls" hidden><span id="sharedAudioStatus" role="status"></span> <button class="btn sm" id="releaseSharedAudio">结束共享</button></div>
-        </details>
+        </section>
         <div class="rec-mobile-nav">
           <button class="btn sm" id="mobilePrevBtn">‹ 上一位</button>
           <button class="btn sm" id="mobileNextBtn">下一位 ›</button>
@@ -852,19 +943,10 @@ input,select,textarea{outline:none}
           <div class="manual-row"><input id="turnInput" placeholder="例：5，2，7，1，3，4，6，8"><button class="btn" id="turnApply">从首位开始</button></div>
           <small>临时换人可点席位，或说「我是5号」。已记发言不变。</small>
         </details>
-        <div class="live-box">
-          <div class="live-flag" id="liveFlag"><span class="dot on"></span>转写中</div>
-          <div class="live-hint" id="liveHint">点击「开始自动记录」，大家发言会自动转写并按座位轮换归属；也可以直接点左侧席位手动指定发言人。</div>
-          <div class="live-text" id="liveText"></div>
-        </div>
         <div class="scene-hint" id="sceneHint"></div>
         <div class="intel-controls" style="padding:8px 0">
           <label>转写停顿切人<select id="silenceSec"><option value="0">关闭（推荐用「过麦」）</option><option value="4">4 秒</option><option value="6">6 秒</option><option value="8">8 秒</option></select></label>
           <span class="panel-sub" style="white-space:normal;flex:2">同一人可连续说多句；句尾说「过麦」才换人。停顿依据转写结果，非声纹识别。</span>
-        </div>
-        <div class="manual-row">
-          <input id="manualInput" autocomplete="off" placeholder="手动补录：输入发言，回车记到当前发言人">
-          <button class="btn" id="importBtn">整段粘贴</button>
         </div>
         <div class="rec-foot">
           <span><span class="kbd">Space</span> 录音</span>
