@@ -11,10 +11,11 @@ const ctx={console,document,navigator:{},location:{hash:''},confirm:()=>true,Blo
   localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},SpeechRecognition:SR};
 ctx.window=ctx;ctx.matchMedia=()=>({matches:false});ctx.scrollTo=()=>{};
 const inject=`window.TEST={
- reset(){state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
+ reset(){stopMic(true);state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
+ cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
  composeOcrRoster,setOcrResults,loadSelfProfile,saveSelfProfile,refreshOcrRoster,get selfProfile(){return selfProfile},setSelfProfile(p){selfProfile=p},get ocrRows(){return ocrPreviewRows},get ocrRawResults(){return ocrRawResults}
@@ -408,6 +409,50 @@ test('不支持音轨的浏览器明确失败，不偷偷回退默认麦克风',
   t.state.settings.audioSource='shared';t.startMic();assert.equal(t.listening,false);assert.equal(t.recog,null);
   assert(elements.get('#recStatus').textContent.includes('不支持'));
 });
+test('云端地址拒绝明文远端和内嵌凭据，热词包含本局自定义昵称职业地点',()=>{
+  assert.equal(t.cloudSocketUrl('https://speech.example.test'),'wss://speech.example.test/api/asr');
+  assert.equal(t.cloudSocketUrl('http://localhost:8774'),'ws://localhost:8774/api/asr');
+  assert.throws(()=>t.cloudSocketUrl('http://speech.example.test'),/HTTPS/);
+  assert.throws(()=>t.cloudSocketUrl('https://secret@example.test'),/密钥/);
+  t.state.players[0].name='淼淼';t.state.settings.customRoles=['测试职业'];t.state.settings.customLocations.mallard=[{name:'侧厅',aliases:[]}];
+  const words=t.cloudHotwords();assert(words.includes('淼淼'));assert(words.includes('测试职业'));assert(words.includes('侧厅'));assert.equal(new Set(words).size,words.length);
+});
+const cloudStub=()=>({round:t.state.meeting,confirmed:new Set(),speakers:new Map()});
+test('云端只写确认句；全量重发不重复记账或重复过麦',()=>{
+  const s=cloudStub();t.setCloud(s);
+  t.applyCloudResult(s,[{text:'我在厨房',start_time:0,end_time:500,definite:false}]);assert.equal(t.state.speeches.length,0);
+  const u={text:'我在厨房，过麦',start_time:0,end_time:1000,definite:true};
+  t.applyCloudResult(s,[u]);t.applyCloudResult(s,[u]);assert.equal(t.state.speeches.length,1);assert.equal(t.state.activeSpeakerId,t.state.players[1].id);
+});
+test('二遍结果保留初次分句归属，自报号优先；不同分句重复原话不丢失',()=>{
+  const s=cloudStub(),first=t.state.activeSpeakerId;t.setCloud(s);
+  t.applyCloudResult(s,[{text:'我在',start_time:0,end_time:500,definite:false}]);t.state.activeSpeakerId=t.state.players[2].id;
+  t.applyCloudResult(s,[{text:'我在厨房',start_time:0,end_time:900,definite:true}]);assert.equal(t.state.speeches[0].playerId,first);
+  t.applyCloudResult(s,[{text:'我是5号，我在厨房',start_time:1000,end_time:1900,definite:true}]);assert.equal(t.state.speeches[1].playerId,t.state.players[4].id);
+  t.applyCloudResult(s,[{text:'我是5号，我在厨房',start_time:2000,end_time:2900,definite:true}]);assert.equal(t.state.speeches.length,3);
+});
+test('云端取消后迟到结果不能进入新局，无效分句不能落库',()=>{
+  const s=cloudStub();t.setCloud(s);assert.throws(()=>t.applyCloudResult(s,[{text:'无时间戳',definite:true}]),/时间戳/);
+  t.stopMic(true);t.applyCloudResult(s,[{text:'迟到',start_time:0,end_time:200,definite:true}]);assert.equal(t.state.speeches.length,0);
+});
+test('结束本轮等待云端末句确认，再关闭会议且麦克风释放',()=>{
+  let flush=false,stopped=false;const s={...cloudStub(),ready:true,input:{disconnect(){}},stream:{getTracks:()=>[{stop(){stopped=true}}]},processor:{port:{postMessage(v){flush=v==='flush'}},disconnect(){}}};
+  t.setCloud(s);t.endMeeting();assert(flush);assert(stopped);assert.equal(t.state.meetingActive,true);
+  t.applyCloudResult(s,[{text:'最后一句',start_time:0,end_time:500,definite:true}]);t.completeCloud(s);
+  assert.equal(t.state.meetingActive,false);assert.equal(t.state.speeches[0].text,'最后一句');assert.equal(t.listening,false);
+});
+test('音频工作线程44.1/48kHz跨块重采样，200ms分包及尾包正确',()=>{
+  for(const sampleRate of [44100,48000]){
+    let Processor;const output=[];
+    const worklet={sampleRate,AudioWorkletProcessor:class{constructor(){this.port={postMessage:msg=>output.push(msg)}}},registerProcessor(_,ctor){Processor=ctor}};
+    vm.runInNewContext(t.CLOUD_WORKLET,worklet);const p=new Processor();
+    const samples=sampleRate+1000;
+    for(let i=0;i<samples;i+=128)p.process([[new Float32Array(Math.min(128,samples-i)).fill(.25)]]);
+    p.port.onmessage({data:'flush'});const packets=output.filter(x=>x.pcm);
+    assert.equal(packets.reduce((n,x)=>n+x.pcm.byteLength,0),Math.floor(samples*16000/sampleRate)*2);
+    assert(packets.slice(0,-1).every(x=>x.pcm.byteLength===6400));assert.equal(new DataView(packets[0].pcm).getInt16(0,true),8192);assert(output.at(-1).flushed);
+  }
+});
 test('通用OCR从模型元数据读取字典，拒绝缺失或截断字段',()=>{
   const field=(tag,value)=>{const bytes=Buffer.from(value);return Buffer.concat([Buffer.from([tag,bytes.length]),bytes]);};
   const meta=Buffer.concat([field(10,'character'),field(18,'淼\nY\n々')]);
@@ -496,7 +541,9 @@ test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
   assert.equal(await t.importCurrentGame({text:async()=>JSON.stringify({version:3,state:payload})}),true);
   assert.equal(t.state.settings.scene,'phone_local');assert.equal(t.state.settings.mapId,'jungle');assert.equal(t.state.roleNotes.length,1);assert.equal(t.state.settings.customLocations.jungle[0].name,'神殿侧室');
   t.state.settings.scene='pc_phone';payload.settings.audioSource='shared';
+  t.state.settings.asrProvider='doubao';t.state.settings.asrServer='https://trusted.example.test';payload.settings.asrProvider='browser';payload.settings.asrServer='https://imported.example.test';
   assert.equal(await t.importCurrentGame({text:async()=>JSON.stringify({version:3,state:payload})}),true);
   assert.equal(t.state.settings.scene,'pc_phone');assert.equal(t.state.settings.audioSource,'browser');passed++;console.log('PASS 手机记录导入电脑对局后仍使用手机麦克风');
+  assert.equal(t.state.settings.asrProvider,'doubao');assert.equal(t.state.settings.asrServer,'https://trusted.example.test');passed++;console.log('PASS 导入对局不会替换本机云端地址或识别引擎');
   console.log(`PASS 有效导入保留地图别名与职业笔记，并保留本机场景\n${passed+2} 项通过`);
 })().catch(e=>{console.error(e);process.exitCode=1});

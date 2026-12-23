@@ -1,0 +1,7 @@
+*
+!Dockerfile.asr
+!requirements-asr.txt
+!asr_server.py
+!index.html
+!standalone.html
+!floorplans.js

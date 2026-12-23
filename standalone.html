@@ -821,6 +821,16 @@ input,select,textarea{outline:none}
           </div>
         </div>
         <details class="audio-options" open><summary>声音输入与轻声增强</summary>
+          <label for="asrProvider">语音识别</label>
+          <select id="asrProvider"><option value="doubao">豆包云端 · 整句二次识别</option><option value="browser">浏览器识别</option></select>
+          <div id="cloudSettings">
+            <label for="asrServer">云端服务地址（留空使用本站）</label>
+            <input id="asrServer" type="url" placeholder="https://你的识别服务域名" autocomplete="off">
+            <label for="asrPassword">服务访问口令（非豆包密钥，仅本页使用）</label>
+            <input id="asrPassword" type="password" autocomplete="off">
+            <div class="tip">开麦会上传声音及本局热词至豆包。停止时等待末句校正；换局会取消未确认结果。需部署后端并配置服务凭据。</div>
+            <div class="tip" id="cloudLevel" role="status">输入音量：未开启</div>
+          </div>
           <label for="audioSource">声音来源</label>
           <select id="audioSource">
             <option value="enhanced">增强麦克风 / 虚拟音频输入</option>
@@ -1402,6 +1412,8 @@ function normalizeSettings(raw = {}) {
   s.audioSource = ['browser','enhanced','shared'].includes(raw.audioSource) ? raw.audioSource : s.audioSource;
   if(s.scene==='pc_phone')s.audioSource='browser';
   s.audioGain = Number.isFinite(Number(raw.audioGain)) ? clamp(Number(raw.audioGain),1,6) : 2;
+  s.asrProvider=['browser','doubao'].includes(raw.asrProvider)?raw.asrProvider:s.asrProvider;
+  s.asrServer=typeof raw.asrServer==='string'?raw.asrServer.trim().slice(0,300):'';
   s.mapId = MAPS.some(m=>m.id===raw.mapId) ? raw.mapId : 'mallard';
   s.customRoles = Array.isArray(raw.customRoles) ? [...new Set(raw.customRoles.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,30)).filter(Boolean))].slice(0,80) : [];
   for(const m of MAPS) {
@@ -1465,6 +1477,7 @@ const tierLabel = (score) => score >= 55 ? '高危' : score >= 30 ? '可疑' : s
 function defaultSettings() {
   return { autoAdvance: true, autoRoundCmd: false, silenceSec: 0, scene: '', sceneSet: false,
     audioSource: trackRecognitionSupported() ? 'enhanced' : 'browser', audioGain: 2,
+    asrProvider:document.querySelector('meta[name="ggd-cloud-asr"]')?.content==='doubao'?'doubao':'browser',asrServer:'',
     mapId: 'mallard', customLocations: {}, customRoles: [] };
 }
 function defaultState() {
@@ -1805,7 +1818,127 @@ function toast(msg, type = 'info', ms = 2600) {
 
 // ==================== 录音与转写 ====================
 function speechSupported() {
+  if(state.settings.asrProvider==='doubao')return !!(window.WebSocket&&(window.AudioContext||window.webkitAudioContext)&&navigator.mediaDevices?.getUserMedia);
   return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+let cloudSession=null;
+function cloudHotwords() {
+  const names=state.players.map(p=>p.name.trim()).filter(n=>n&&!/^\d+号$/.test(n));
+  return [...new Set([...names,...state.settings.customRoles,...locationEntries(state.settings.mapId).map(x=>x.name),...roleNames(),'过麦'])].slice(0,140);
+}
+function cloudSocketUrl(value) {
+  const url=new URL(value||location.origin);
+  if(url.username||url.password||url.search||url.hash||!['http:','https:'].includes(url.protocol))throw Error('云端地址须为 HTTPS 服务地址，不要填写密钥');
+  if(url.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(url.hostname))throw Error('手机连接云端服务需要 HTTPS');
+  url.pathname='/api/asr';url.protocol=url.protocol==='https:'?'wss:':'ws:';return url.href;
+}
+// 流式平均重采样：跨音频回调保留余量，每 200ms 发送 PCM16LE；输出端保持静音。
+const CLOUD_WORKLET=`class PcmSender extends AudioWorkletProcessor {
+  constructor(){super();this.phase=0;this.sum=0;this.count=0;this.samples=[];this.energy=0;this.port.onmessage=e=>{if(e.data==='flush'){this.emit();this.port.postMessage({flushed:true});}};}
+  emit(){if(!this.samples.length)return;const buffer=new ArrayBuffer(this.samples.length*2),view=new DataView(buffer);this.samples.forEach((x,i)=>view.setInt16(i*2,Math.max(-32768,Math.min(32767,Math.round(x*32768))),true));this.port.postMessage({pcm:buffer,rms:Math.sqrt(this.energy/this.samples.length)},[buffer]);this.samples=[];this.energy=0;}
+  process(inputs){const input=inputs[0]?.[0];if(input)for(const x of input){this.sum+=x;this.count++;this.phase+=16000;if(this.phase>=sampleRate){const y=this.sum/this.count;this.samples.push(y);this.energy+=y*y;this.phase-=sampleRate;this.sum=0;this.count=0;if(this.samples.length===3200)this.emit();}}return true;}
+}registerProcessor('ggd-pcm',PcmSender);`;
+
+function applyCloudResult(s,utterances) {
+  if(cloudSession!==s||!wantListen||!state.meetingActive||state.meeting!==s.round)return;
+  if(!Array.isArray(utterances))throw Error('云端分句格式无效');
+  clearTimeout(silenceTimer);
+  let pending='';
+  for(const u of utterances){
+    if(!u||typeof u.text!=='string'||!u.text.trim())continue;
+    if(Number.isFinite(u.start_time)&&!s.speakers.has(u.start_time))s.speakers.set(u.start_time,state.activeSpeakerId);
+    if(u.definite===true){
+      if(!Number.isFinite(u.start_time)||!Number.isFinite(u.end_time)||u.end_time<u.start_time)throw Error('云端分句缺少有效时间戳');
+      const key=u.start_time+':'+u.end_time;
+      if(s.confirmed.has(key))continue;
+      s.confirmed.add(key);commitSpeech(u.text,'mic',s.speakers.get(u.start_time)??null,{cloudFinal:true});
+    }else pending+=u.text;
+  }
+  interimText=pending;scheduleTurnPause();renderRecorder();
+}
+function disposeCloud(s) {
+  if(!s)return;
+  clearTimeout(s.timer);s.stream?.getTracks().forEach(t=>t.stop());
+  if(s.processor){s.processor.port.onmessage=null;s.processor.disconnect();}
+  s.input?.disconnect();s.socket?.close();
+  if(s.context)Promise.resolve(s.context.close()).catch(()=>{});
+}
+function completeCloud(s,error='') {
+  if(cloudSession!==s)return;
+  const after=s.after;
+  stopMic(true);lastRecordError=error;renderRecorder();
+  if(error)toast(error,'warn',5000);
+  if(after)after();
+}
+function finishCloudRecording(after) {
+  const s=cloudSession;if(!s){if(after)after();return;}
+  if(after)s.after=after;
+  if(s.finishing)return;
+  if(!s.processor||!s.ready){completeCloud(s);return;}
+  s.finishing=true;s.stream.getTracks().forEach(t=>t.stop());s.input.disconnect();
+  s.processor.port.postMessage('flush');
+  clearTimeout(s.timer);s.timer=setTimeout(()=>completeCloud(s,'末句校正超时；已确认记录保留，请核对最后一句'),15000);
+  renderRecorder();
+}
+async function startCloudRecognition() {
+  if(window.isSecureContext===false){failAudio('云端收音需要 HTTPS 页面或本机 localhost');return;}
+  let url;
+  try{url=cloudSocketUrl($('#asrServer').value.trim());}catch(e){failAudio(e.message);return;}
+  const password=$('#asrPassword').value;
+  if(!password){failAudio('请填写后端服务访问口令；不要填写豆包 API Key');return;}
+  if(!speechSupported()){failAudio('浏览器无法采集声音，请使用新版 Safari / Chrome / Edge');return;}
+  if(!state.meetingActive)beginMeeting();
+  const s={round:state.meeting,confirmed:new Set(),speakers:new Map(),ready:false,finishing:false};
+  cloudSession=s;wantListen=true;lastRecordError='';renderRecorder();
+  const active=()=>cloudSession===s&&wantListen;
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    try{s.context=new AC({sampleRate:16000});}catch(_){s.context=new AC();}
+    const resumed=s.context.resume();
+    const stream=state.settings.audioSource==='shared'
+      ?await navigator.mediaDevices.getDisplayMedia({video:true,audio:true})
+      :await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:true,autoGainControl:true},video:false});
+    if(!active()){stream.getTracks().forEach(t=>t.stop());return;}
+    s.stream=stream;await resumed;
+    if(!stream.getAudioTracks().length)throw Error('没有音轨，请确认麦克风或共享音频');
+    if(!s.context.audioWorklet)throw Error('浏览器不支持音频处理，请更新浏览器');
+    const moduleUrl=URL.createObjectURL(new Blob([CLOUD_WORKLET],{type:'text/javascript'}));
+    try{await s.context.audioWorklet.addModule(moduleUrl);}finally{URL.revokeObjectURL(moduleUrl);}
+    if(!active())return;
+    const ws=new WebSocket(url);s.socket=ws;
+    s.timer=setTimeout(()=>completeCloud(s,'连接超时，请检查服务地址、后端配置和网络'),25000);
+    ws.onopen=()=>{if(active())ws.send(JSON.stringify({type:'start',password,hotwords:cloudHotwords()}));};
+    ws.onerror=()=>completeCloud(s,'无法连接云端服务，请检查 HTTPS 服务地址、允许来源及后端是否启动');
+    ws.onclose=()=>{if(active())completeCloud(s,'云端连接中断；已确认记录保留，未定稿部分请补录');};
+    ws.onmessage=e=>{
+      if(!active())return;
+      try{
+        const msg=JSON.parse(e.data);
+        if(msg.type==='error'){completeCloud(s,msg.message||'云端识别失败');return;}
+        if(msg.type==='done'){completeCloud(s);return;}
+        if(msg.type==='result'){applyCloudResult(s,msg.utterances);return;}
+        if(msg.type!=='ready'||s.ready)return;
+        clearTimeout(s.timer);s.ready=true;listenActive=true;
+        s.input=s.context.createMediaStreamSource(stream);
+        const highpass=s.context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=80;
+        s.gain=s.context.createGain();s.gain.gain.value=state.settings.audioGain;
+        const limiter=s.context.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=8;
+        s.processor=new AudioWorkletNode(s.context,'ggd-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+        s.processor.port.onmessage=event=>{
+          if(!active()||ws.readyState!==WebSocket.OPEN)return;
+          if(event.data.flushed){ws.send(JSON.stringify({type:'stop'}));return;}
+          if(ws.bufferedAmount>64000){completeCloud(s,'网络发送积压，请改善网络后重试；未发送音频已丢弃');return;}
+          ws.send(event.data.pcm);
+          const db=20*Math.log10(Math.max(event.data.rms,1e-6));
+          $('#cloudLevel').textContent='输入音量：'+Math.round(db)+' dBFS'+(db<-45?' · 偏轻，请靠近电脑音箱':db>-3?' · 偏响，请降低增益':'');
+        };
+        s.input.connect(highpass).connect(s.gain).connect(limiter).connect(s.processor).connect(s.context.destination);
+        stream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{if(active()&&!s.finishing)completeCloud(s,'麦克风或共享音频已断开，请重新开启');}));
+        requestWakeLock();renderRecorder();
+      }catch(err){completeCloud(s,err.message||'云端响应处理失败');}
+    };
+  }catch(e){if(active())completeCloud(s,e.name==='NotAllowedError'?'麦克风权限被拒绝，请允许后重试':e.message||'声音采集失败');}
 }
 
 function trackRecognitionSupported() {
@@ -1973,6 +2106,7 @@ function startMeeting() {
 
 function endMeeting() {
   if (!state.meetingActive) return;
+  if(cloudSession){finishCloudRecording(()=>endMeeting());return;}
   state.meetingActive = false;
   state.startedAt = null;
   state.turnOrder=[];state.activeSpeakerId=null;$('#turnInput').value='';
@@ -1985,6 +2119,7 @@ function endMeeting() {
 
 function startMic() {
   if (wantListen) return;
+  if(state.settings.asrProvider==='doubao'){if(demoRun)stopDemo();startCloudRecognition();return;}
   if(state.settings.scene==='pc_phone'){
     state.settings.audioSource='browser';
     if(window.isSecureContext===false){failAudio('手机收音请使用 HTTPS 链接；普通 HTTP 地址无法开启麦克风，可先手动补录');return;}
@@ -2021,6 +2156,8 @@ function releaseWakeLock() {
 }
 
 function stopMic(silent = false) {
+  if(cloudSession&&!silent){finishCloudRecording();return;}
+  const cloud=cloudSession;cloudSession=null;disposeCloud(cloud);
   wantListen = false;
   audioGeneration++;
   const session = audioSession;
@@ -2087,7 +2224,9 @@ function commitSpeech(raw, source = 'manual', forcedPlayerId = null, opts = {}) 
   const passTurn = commandInput && state.settings.autoAdvance && /(?:^|[，,。；;\s])(?:过麦|下一位|切麦|我说完了)[。！!\s]*$/.test(text);
   if(passTurn) text = text.replace(/(?:^|[，,。；;\s])(?:过麦|下一位|切麦|我说完了)[。！!\s]*$/, '').trim();
   let playerId;
-  if (forcedPlayerId !== null && forcedPlayerId !== undefined) {
+  if(opts.cloudFinal){
+    playerId=detected.playerId||forcedPlayerId;
+  } else if (forcedPlayerId !== null && forcedPlayerId !== undefined) {
     playerId = forcedPlayerId;
   } else if (detected.playerId) {
     playerId = detected.playerId;
@@ -2108,7 +2247,7 @@ function commitSpeech(raw, source = 'manual', forcedPlayerId = null, opts = {}) 
   }
 
   const last = state.speeches[state.speeches.length - 1];
-  if (source === 'mic' && last && last.playerId === playerId && last.text === text && Date.now() - last.ts < 2200) {
+  if (source === 'mic' && !opts.cloudFinal && last && last.playerId === playerId && last.text === text && Date.now() - last.ts < 2200) {
     return null;
   }
 
@@ -2216,7 +2355,7 @@ function renderRecorder() {
   if (demoRun) {
     text = '演示进行中 · 逐条推入示例发言';
   } else if (wantListen) {
-    text = listenActive ? `正在聆听 · ${state.settings.audioSource === 'shared' ? '共享音轨' : state.settings.audioSource === 'enhanced' ? '增强输入' : '默认麦克风'} · 本局已记录 ${state.speeches.length} 条` : '正在连接声音输入，请完成权限或共享选择…';
+    text = cloudSession?.finishing?'正在等待末句二次识别…':listenActive ? `正在聆听 · ${cloudSession?'豆包云端 · ':''}${state.settings.audioSource === 'shared' ? '共享音轨' : state.settings.audioSource === 'enhanced' ? '增强输入' : '默认麦克风'} · 本局已记录 ${state.speeches.length} 条` : '正在连接声音输入，请完成权限或共享选择…';
     cls = 'rec';
   } else if (lastRecordError) {
     text = lastRecordError;
@@ -2240,9 +2379,14 @@ function renderRecorder() {
   $('#audioSource').value = state.settings.audioSource;
   $('#audioSource').disabled = wantListen || state.settings.scene==='pc_phone';
   $('#audioHelp').textContent=state.settings.scene==='pc_phone'?'当前使用手机麦克风。电脑请外放声音，手机靠近音箱；戴耳机时手机无法直接听到队友。保持页面前台，锁屏或切应用可能中断转写。':'增强输入需要桌面 Chrome / Edge 135+。戴耳机时请共享游戏音轨，或把系统声音路由到默认虚拟输入。增益不能还原丢失的发音。';
+  if(state.settings.asrProvider==='doubao')$('#audioHelp').textContent='豆包云端：手机麦克风也支持下方增益与限幅。电脑请外放、手机靠近音箱并保持前台；输入音量偏轻时先调整距离。换昵称或地图后重新开麦以更新热词。';
   $('#audioGain').value = state.settings.audioGain;
-  $('#audioGain').disabled = state.settings.audioSource === 'browser';
+  $('#audioGain').disabled = state.settings.audioSource === 'browser'&&state.settings.asrProvider!=='doubao';
   $('#audioGainLabel').textContent = state.settings.audioGain + '×';
+  $('#asrProvider').value=state.settings.asrProvider;$('#asrProvider').disabled=wantListen;
+  $('#cloudSettings').style.display=state.settings.asrProvider==='doubao'?'block':'none';
+  $('#asrServer').value=state.settings.asrServer;$('#asrServer').disabled=wantListen;$('#asrPassword').disabled=wantListen;
+  if(!cloudSession)$('#cloudLevel').textContent='输入音量：未开启';
 }
 
 // ==================== 发言解析 ====================
@@ -3667,8 +3811,10 @@ async function importCurrentGame(file) {
     const next = normalizeGame(data && data.state ? data.state : data);
     if (!confirm('导入会覆盖当前对局，继续？')) return false;
     const localScene=state.settings.scene, sceneSet=state.settings.sceneSet;
+    const localAsr={asrProvider:state.settings.asrProvider,asrServer:state.settings.asrServer};
     stopMic(true); stopDemo();
     state=next;
+    Object.assign(state.settings,localAsr);
     state.settings.scene=localScene || (isMobileLayout()?'pc_phone':'pc');
     if(state.settings.scene==='pc_phone')state.settings.audioSource='browser';
     state.settings.sceneSet=sceneSet;
@@ -4268,7 +4414,9 @@ function bindEvents() {
   });
   $('#ocrPreview').addEventListener('change',e=>{if(e.target.closest('input[data-ocr]'))refreshOcrRoster();});
   $('#audioSource').addEventListener('change',e=>{stopMic(true);state.settings.audioSource=e.target.value;save();renderRecorder();});
-  $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);if(audioSession)audioSession.gain.gain.setTargetAtTime(state.settings.audioGain,audioSession.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
+  $('#asrProvider').addEventListener('change',e=>{stopMic(true);state.settings.asrProvider=e.target.value;save();renderRecorder();});
+  $('#asrServer').addEventListener('change',e=>{state.settings.asrServer=e.target.value.trim().slice(0,300);save();});
+  $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);const session=cloudSession||audioSession;if(session?.gain)session.gain.gain.setTargetAtTime(state.settings.audioGain,session.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
   $('#ocrLayout').addEventListener('change',()=>{invalidateOcr();renderOcrGrid();});
   $('#ocrEngine').addEventListener('change',()=>{invalidateOcr();$('#ocrStatus').textContent='识别方式已切换，请重新识别。';});
   ocrControls.forEach(id=>$('#'+id).addEventListener('input',()=>{$('#ocrLayout').value='grid';invalidateOcr();renderOcrGrid();}));
