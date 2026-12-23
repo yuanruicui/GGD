@@ -505,7 +505,11 @@ input,select,textarea{outline:none}
 .ocr-row{display:flex;align-items:center;gap:8px}
 .ocr-row span{width:34px;font-size:10px;color:var(--muted);font-family:var(--mono)}
 .ocr-row input{flex:1;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px}
-#ocrCanvas{width:100%;max-height:320px;background:#05070b;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+#ocrCanvas{width:100%;height:auto;background:#05070b;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+.ocr-row input{min-width:0}
+.ocr-row small{max-width:120px;color:var(--warn);font-size:10px}
+.audio-options{margin:10px 0;color:var(--text-2);font-size:12px}
+.audio-options select{max-width:100%;background:var(--surface-2);padding:6px;border:1px solid var(--line);border-radius:6px}
 
 /* ========== 历史 ========== */
 .history-list{display:flex;flex-direction:column;gap:8px}
@@ -802,6 +806,17 @@ input,select,textarea{outline:none}
             <button class="btn sm ghost mobile-only" id="sceneBtnMobile">场景</button>
           </div>
         </div>
+        <details class="audio-options" open><summary>声音输入与轻声增强</summary>
+          <label for="audioSource">声音来源</label>
+          <select id="audioSource">
+            <option value="enhanced">增强麦克风 / 虚拟音频输入</option>
+            <option value="shared">共享游戏声音（需勾选共享音频）</option>
+            <option value="browser">兼容模式：浏览器默认麦克风</option>
+          </select>
+          <label for="audioGain">轻声增益 <output id="audioGainLabel">2×</output></label>
+          <input id="audioGain" type="range" min="1" max="6" step="0.5" value="2" aria-label="轻声增益">
+          <div class="tip" id="audioHelp">增强输入需要桌面 Chrome / Edge 135+。戴耳机时请共享游戏音轨，或把系统声音路由到默认虚拟输入。增益不能还原丢失的发音。</div>
+        </details>
         <div class="rec-mobile-nav">
           <button class="btn sm" id="mobilePrevBtn">‹ 上一位</button>
           <button class="btn sm" id="mobileNextBtn">下一位 ›</button>
@@ -982,6 +997,16 @@ input,select,textarea{outline:none}
             <input type="number" id="ocrCols" value="4" min="1" max="6" title="列数">
           </div>
           <div class="tip">行 × 列。默认 2 行 4 列，适合 8 人房。</div>
+          <label>玩家区域边界（占整图百分比）</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            <label>左<input id="ocrLeft" type="number" min="0" max="99" value="0"></label>
+            <label>上<input id="ocrTop" type="number" min="0" max="99" value="0"></label>
+            <label>右<input id="ocrRight" type="number" min="1" max="100" value="100"></label>
+            <label>下<input id="ocrBottom" type="number" min="1" max="100" value="100"></label>
+          </div>
+          <label>每席昵称范围（从该格顶部算起，%）</label>
+          <div style="display:flex;gap:6px"><input id="ocrBandTop" type="number" min="0" max="99" value="0" aria-label="昵称范围顶部百分比"><input id="ocrBandBottom" type="number" min="1" max="100" value="100" aria-label="昵称范围底部百分比"></div>
+          <div class="tip">让编号框对齐玩家卡片；如混入按钮文字，缩小每格昵称范围。空格保留席位，不会把后面的名字前移。</div>
           <button class="btn primary block" id="runOcrBtn" style="margin-top:10px">识别截图</button>
           <div class="tip" id="ocrStatus">首次识别需联网加载 OCR 库。</div>
         </div>
@@ -1201,6 +1226,8 @@ function normalizeSettings(raw = {}) {
   s.silenceSec = [0,4,6,8].includes(Number(raw.silenceSec)) ? Number(raw.silenceSec) : 0;
   s.scene = ['pc','phone_second','phone_local'].includes(raw.scene) ? raw.scene : '';
   s.sceneSet = raw.sceneSet === true;
+  s.audioSource = ['browser','enhanced','shared'].includes(raw.audioSource) ? raw.audioSource : s.audioSource;
+  s.audioGain = Number.isFinite(Number(raw.audioGain)) ? clamp(Number(raw.audioGain),1,6) : 2;
   s.mapId = MAPS.some(m=>m.id===raw.mapId) ? raw.mapId : 'mallard';
   s.customRoles = Array.isArray(raw.customRoles) ? [...new Set(raw.customRoles.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,30)).filter(Boolean))].slice(0,80) : [];
   for(const m of MAPS) {
@@ -1263,6 +1290,7 @@ const tierLabel = (score) => score >= 55 ? '高危' : score >= 30 ? '可疑' : s
 // ==================== 状态 ====================
 function defaultSettings() {
   return { autoAdvance: true, autoRoundCmd: false, silenceSec: 0, scene: '', sceneSet: false,
+    audioSource: trackRecognitionSupported() ? 'enhanced' : 'browser', audioGain: 2,
     mapId: 'mallard', customLocations: {}, customRoles: [] };
 }
 function defaultState() {
@@ -1530,6 +1558,68 @@ function speechSupported() {
   return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 }
 
+function trackRecognitionSupported() {
+  // 不支持 start(track) 的旧浏览器可能忽略参数并打开默认麦克风，故仅开放已知支持的桌面版本。
+  const ua = navigator.userAgent || '';
+  return !/Android|iPhone|iPad|Mobile/.test(ua) && Number(ua.match(/(?:Chrome|Edg)\/(\d+)/)?.[1]) >= 135;
+}
+
+let audioSession = null;
+let audioGeneration = 0;
+function disposeAudio(session) {
+  if (!session) return;
+  session.stream?.getTracks().forEach(t => t.stop());
+  session.output?.stream.getTracks().forEach(t => t.stop());
+  if (session.context) Promise.resolve(session.context.close()).catch(()=>{});
+}
+function startRecognitionInput(r) {
+  if (audioSession) {
+    const track = audioSession.output.stream.getAudioTracks()[0];
+    if (!track || track.readyState !== 'live') throw Error('声音输入已断开，请重新选择声音来源');
+    r.start(track);
+  } else r.start();
+}
+function failAudio(message) {
+  stopMic(true);
+  lastRecordError = message;
+  renderRecorder();
+  toast(message,'warn',5000);
+}
+async function prepareAudio(r, generation) {
+  const session = {};
+  try {
+    if (!trackRecognitionSupported()) throw Error('此浏览器不支持增强音轨识别，请用桌面 Chrome / Edge 135+，或手动选择兼容模式');
+    if (!navigator.mediaDevices) throw Error('无法获取音频，请通过 HTTPS 或 localhost 打开');
+    const shared = state.settings.audioSource === 'shared';
+    session.stream = shared
+      ? await navigator.mediaDevices.getDisplayMedia({video:true,audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},systemAudio:'include'})
+      : await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    if (generation !== audioGeneration || !wantListen || recog !== r) { disposeAudio(session); return; }
+    if (!session.stream.getAudioTracks().length) throw Error('共享内容没有音轨。请勾选“共享音频”；Steam 在 macOS 上可能需要虚拟音频输入');
+    const AC = window.AudioContext || window.webkitAudioContext;
+    session.context = new AC();
+    const input = session.context.createMediaStreamSource(session.stream);
+    const highpass = session.context.createBiquadFilter();
+    highpass.type='highpass';highpass.frequency.value=80;
+    session.gain = session.context.createGain();session.gain.gain.value=state.settings.audioGain;
+    const limiter = session.context.createDynamicsCompressor();
+    limiter.threshold.value=-12;limiter.knee.value=12;limiter.ratio.value=8;limiter.attack.value=.003;limiter.release.value=.2;
+    session.output = session.context.createMediaStreamDestination();
+    input.connect(highpass).connect(session.gain).connect(limiter).connect(session.output);
+    await session.context.resume();
+    if (generation !== audioGeneration || !wantListen || recog !== r) { disposeAudio(session); return; }
+    audioSession=session;
+    session.stream.getTracks().forEach(t=>t.addEventListener('ended',()=>{
+      if(audioSession===session)failAudio('声音共享或设备已断开，请重新开启记录');
+    }));
+    startRecognitionInput(r);
+  } catch(e) {
+    disposeAudio(session);
+    if (generation !== audioGeneration || recog !== r) return;
+    failAudio(e.name==='NotAllowedError' ? '声音权限被拒绝或共享已取消，请重新开启记录' : e.message || '声音输入启动失败');
+  }
+}
+
 function initRecognition() {
   if (recog) return recog;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1578,10 +1668,7 @@ function initRecognition() {
     };
     lastRecordError = map[e.error] || `语音识别出错：${e.error}`;
     if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error)) {
-      wantListen = false;
-      listenActive = false;
-      clearTimeout(silenceTimer);
-      releaseWakeLock();
+      stopMic(true);
     }
     if (lastRecordError) {
       renderRecorder();
@@ -1595,8 +1682,8 @@ function initRecognition() {
     if (wantListen && !demoRun) {
       clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
-        if (!wantListen) return;
-        try { r.start(); } catch (err) { /* 已在运行则忽略 */ }
+        if (!wantListen || recog !== r) return;
+        try { startRecognitionInput(r); } catch (err) { failAudio(err.message || '识别重启失败'); }
       }, 320);
     } else {
       renderRecorder();
@@ -1647,6 +1734,7 @@ function endMeeting() {
 }
 
 function startMic() {
+  if (wantListen) return;
   if (demoRun) stopDemo();
   const r = initRecognition();
   if (!r) {
@@ -1658,11 +1746,8 @@ function startMic() {
   if (!state.meetingActive) beginMeeting();
   wantListen = true;
   lastRecordError = '';
-  try {
-    r.start();
-  } catch (e) {
-    // 已经在识别中
-  }
+  if(state.settings.audioSource !== 'browser') prepareAudio(r, ++audioGeneration);
+  else try { r.start(); } catch(e) { failAudio(e.message || '识别启动失败'); return; }
   requestWakeLock();
   renderRecorder();
 }
@@ -1683,6 +1768,10 @@ function releaseWakeLock() {
 
 function stopMic(silent = false) {
   wantListen = false;
+  audioGeneration++;
+  const session = audioSession;
+  audioSession = null;
+  disposeAudio(session);
   clearTimeout(restartTimer);
   clearTimeout(silenceTimer);
   turnHasSpeech = false;
@@ -1873,7 +1962,7 @@ function renderRecorder() {
   if (demoRun) {
     text = '演示进行中 · 逐条推入示例发言';
   } else if (wantListen) {
-    text = `正在聆听 · 本局已记录 ${state.speeches.length} 条` + (state.settings.autoAdvance ? ' · 轮麦开' : '');
+    text = listenActive ? `正在聆听 · ${state.settings.audioSource === 'shared' ? '共享音轨' : state.settings.audioSource === 'enhanced' ? '增强输入' : '默认麦克风'} · 本局已记录 ${state.speeches.length} 条` : '正在连接声音输入，请完成权限或共享选择…';
     cls = 'rec';
   } else if (lastRecordError) {
     text = lastRecordError;
@@ -1894,6 +1983,11 @@ function renderRecorder() {
   $('#autoRoundCmd').checked = !!state.settings.autoRoundCmd;
   $('#silenceSec').value = String(state.settings.silenceSec);
   $('#asrHint').textContent = speechSupported() ? '' : '· 语音识别不可用';
+  $('#audioSource').value = state.settings.audioSource;
+  $('#audioSource').disabled = wantListen;
+  $('#audioGain').value = state.settings.audioGain;
+  $('#audioGain').disabled = state.settings.audioSource === 'browser';
+  $('#audioGainLabel').textContent = state.settings.audioGain + '×';
 }
 
 // ==================== 发言解析 ====================
@@ -3358,7 +3452,7 @@ function newGame() {
 
 // ==================== 弹窗 ====================
 function openModal(id) { $('#' + id).classList.add('open'); }
-function closeModal(id) { $('#' + id).classList.remove('open'); }
+function closeModal(id) { if(id==='ocrModal')invalidateOcr();$('#' + id).classList.remove('open'); }
 
 function openRosterModal() {
   $('#rosterInput').value = state.players.map(p => p.name.trim()).filter(Boolean).join('\n');
@@ -3381,24 +3475,28 @@ function loadTesseract() {
   if (window.Tesseract) return Promise.resolve(true);
   return new Promise(resolve => {
     const s = document.createElement('script');
+    const timeout=setTimeout(()=>{s.remove();resolve(false);},20000);
     s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-    s.onload = () => resolve(!!window.Tesseract);
-    s.onerror = () => resolve(false);
+    s.onload = () => {clearTimeout(timeout);resolve(!!window.Tesseract);};
+    s.onerror = () => {clearTimeout(timeout);resolve(false);};
     document.head.appendChild(s);
   });
 }
 
 function drawImageToCanvas(file) {
   return new Promise((resolve, reject) => {
-    const canvas = $('#ocrCanvas');
+    const generation = ocrGeneration;
+    const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
     const img = new Image();
     img.onload = () => {
-      const maxW = 1200;
-      const scale = Math.min(1, maxW / img.width);
-      canvas.width = Math.floor(img.width * scale);
-      canvas.height = Math.floor(img.height * scale);
+      if(generation !== ocrGeneration) { reject(Error('截图已更换'));return; }
+      if(!img.width || !img.height || img.width*img.height>32000000) { reject(Error('图片超过 3200 万像素，请裁剪后重试'));return; }
+      canvas.width = img.width;
+      canvas.height = img.height;
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      ocrImage = canvas;
+      renderOcrGrid();
       resolve({ width: canvas.width, height: canvas.height });
     };
     img.onerror = reject;
@@ -3409,78 +3507,131 @@ function drawImageToCanvas(file) {
   });
 }
 
-function mapWordsToGrid(words, rows, cols, size) {
-  const cells = Array.from({ length: rows }, () => Array.from({ length: cols }, () => []));
-  const cellW = size.width / cols;
-  const cellH = size.height / rows;
-  words.forEach(w => {
-    if (!w.bbox) return;
-    const x = (w.bbox.x0 + w.bbox.x1) / 2;
-    const y = (w.bbox.y0 + w.bbox.y1) / 2;
-    const c = clamp(Math.floor(x / cellW), 0, cols - 1);
-    const r = clamp(Math.floor(y / cellH), 0, rows - 1);
-    cells[r][c].push(w);
+function ocrLineCandidates(words) {
+  const lines = [];
+  words.filter(w=>w.bbox && String(w.text||'').trim()).slice().sort((a,b)=>a.bbox.y0-b.bbox.y0).forEach(w=>{
+    const mid=(w.bbox.y0+w.bbox.y1)/2, h=w.bbox.y1-w.bbox.y0;
+    let line=lines.find(l=>Math.abs(l.mid-mid)<=Math.max(3,Math.min(l.height,h)*.55));
+    if(!line){line={mid,height:h,words:[]};lines.push(line);}
+    line.words.push(w);
   });
-  return cells;
+  return lines.map(l=>({
+    text:l.words.sort((a,b)=>a.bbox.x0-b.bbox.x0).map(w=>String(w.text).trim()).join('').trim(),
+    confidence:l.words.reduce((n,w)=>n+(Number(w.confidence)||0),0)/l.words.length
+  })).filter(l=>l.text && !/^(准备|已准备|未准备|房主|邀请|退出|开始游戏|READY|NOTREADY)$/i.test(l.text))
+    .sort((a,b)=>b.confidence-a.confidence);
 }
-
 function extractNamesFromGrid(cells) {
-  return cells.flatMap(row => row.map(ws => {
-    const text = ws.slice().sort((a, b) => a.bbox.x0 - b.bbox.x0)
-      .map(w => (w.text || '').replace(/[^\u4e00-\u9fa5A-Za-z0-9·_-]/g, '')).join('');
-    return text.trim();
-  }));
+  return cells.flatMap(row=>row.map(ws=>ocrLineCandidates(ws)[0]?.text || ''));
 }
 
-function renderOcrPreview(names) {
+function renderOcrPreview(results) {
   const wrap = $('#ocrPreview');
-  if (!names.length) {
+  if (!results.length) {
     wrap.innerHTML = '<div class="tip">没有识别到名字，可调整行/列后重试，或直接粘贴名单。</div>';
     return;
   }
-  wrap.innerHTML = names.map((name, i) => `
-    <div class="ocr-row"><span>#${i + 1}</span><input type="text" value="${esc(name)}" data-ocr="${i}" maxlength="10"></div>
+  wrap.innerHTML = results.map((result, i) => `
+    <div class="ocr-row"><span>#${i + 1}</span><input aria-label="${i+1}号昵称" type="text" value="${esc(result.text)}" data-ocr="${i}" maxlength="30" list="ocrChoices${i}"><datalist id="ocrChoices${i}">${result.candidates.map(c=>`<option value="${esc(c.text)}"></option>`).join('')}</datalist><small>${!result.text ? '未识别，请补录' : result.candidates.length>1 ? '多行候选，请选昵称' : result.confidence<75 ? '低置信度，请核对' : '请核对'}</small></div>
   `).join('');
 }
 
 let pastedOcrFile = null;
+let ocrImage = null, ocrGeneration = 0, ocrWorker = null;
+const ocrControls=['ocrRows','ocrCols','ocrLeft','ocrTop','ocrRight','ocrBottom','ocrBandTop','ocrBandBottom'];
+function invalidateOcr() {
+  ocrGeneration++;
+  if(ocrWorker){ocrWorker.terminate();ocrWorker=null;}
+  $('#ocrPreview').innerHTML='';$('#applyOcrBtn').disabled=true;$('#runOcrBtn').disabled=false;
+}
+function ocrRegions(width,height) {
+  const num=(id,fallback)=>{const v=$('#'+id).value;return v===''?fallback:Number(v);};
+  const rows=clamp(Math.floor(num('ocrRows',2)),1,6),cols=clamp(Math.floor(num('ocrCols',4)),1,6);
+  const left=clamp(num('ocrLeft',0),0,99)/100,top=clamp(num('ocrTop',0),0,99)/100;
+  const right=clamp(num('ocrRight',100),1,100)/100,bottom=clamp(num('ocrBottom',100),1,100)/100;
+  const bandTop=clamp(num('ocrBandTop',0),0,99)/100,bandBottom=clamp(num('ocrBandBottom',100),1,100)/100;
+  if(![rows,cols,left,top,right,bottom,bandTop,bandBottom].every(Number.isFinite) || right<=left || bottom<=top || bandBottom<=bandTop) throw Error('区域边界无效：右/下边界必须大于左/上边界');
+  if(rows*cols>16)throw Error('网格最多支持 16 席，请调整行列');
+  const w=width*(right-left)/cols,h=height*(bottom-top)/rows;
+  return Array.from({length:rows*cols},(_,i)=>({x:width*left+(i%cols)*w,y:height*top+Math.floor(i/cols)*h+h*bandTop,w,h:h*(bandBottom-bandTop)}));
+}
+function renderOcrGrid() {
+  if(!ocrImage)return;
+  const c=$('#ocrCanvas'),scale=Math.min(1,1000/ocrImage.width);
+  c.width=Math.round(ocrImage.width*scale);c.height=Math.round(ocrImage.height*scale);
+  const ctx=c.getContext('2d');ctx.drawImage(ocrImage,0,0,c.width,c.height);
+  try {
+    ocrRegions(c.width,c.height).forEach((r,i)=>{
+      ctx.strokeStyle='#5eead4';ctx.lineWidth=2;ctx.strokeRect(r.x,r.y,r.w,r.h);
+      ctx.fillStyle='#062a25';ctx.fillRect(r.x,r.y,25,20);
+      ctx.fillStyle='#5eead4';ctx.font='14px sans-serif';ctx.fillText(String(i+1),r.x+4,r.y+15);
+    });
+  } catch(e){$('#ocrStatus').textContent=e.message;}
+}
+async function selectOcrFile(file) {
+  invalidateOcr();ocrImage=null;
+  if(!file)return;
+  const generation=ocrGeneration;
+  try { await drawImageToCanvas(file);if(generation===ocrGeneration)$('#ocrStatus').textContent='原图已加载，请对齐编号框后识别。'; }
+  catch(e){if(generation===ocrGeneration)$('#ocrStatus').textContent=e.message || '图片读取失败';}
+}
+function makeOcrCrop(region, grayscale=false) {
+  const c=document.createElement('canvas'),scale=Math.min(3,Math.max(1,160/region.h),3000/region.w);
+  c.width=Math.max(1,Math.round(region.w*scale));c.height=Math.max(1,Math.round(region.h*scale));
+  const ctx=c.getContext('2d');ctx.drawImage(ocrImage,region.x,region.y,region.w,region.h,0,0,c.width,c.height);
+  if(grayscale){
+    const pixels=ctx.getImageData(0,0,c.width,c.height),d=pixels.data;
+    let sum=0;for(let i=0;i<d.length;i+=4)sum+=.299*d[i]+.587*d[i+1]+.114*d[i+2];
+    const dark=sum/(d.length/4)<128;
+    for(let i=0;i<d.length;i+=4){let v=.299*d[i]+.587*d[i+1]+.114*d[i+2];if(dark)v=255-v;v=clamp((v-128)*1.5+128,0,255);d[i]=d[i+1]=d[i+2]=v;}
+    ctx.putImageData(pixels,0,0);
+  }
+  return c;
+}
 async function runOcr() {
   const file = pastedOcrFile || ($('#ocrFile').files && $('#ocrFile').files[0]);
   if (!file) { toast('请先选择一张截图', 'warn'); return; }
   const status = $('#ocrStatus');
   const btn = $('#runOcrBtn');
+  invalidateOcr();
+  const generation=ocrGeneration;
   btn.disabled = true;
-  status.textContent = '正在加载 OCR 库…';
-  const ok = await loadTesseract();
-  if (!ok) {
-    status.textContent = 'OCR 库加载失败，可能离线。';
-    toast('OCR 库加载失败，可改用「粘贴名单」', 'warn', 3600);
-    btn.disabled = false;
-    return;
-  }
+  let worker;
   try {
-    status.textContent = '正在识别文字…';
-    const size = await drawImageToCanvas(file);
-    const { data } = await Tesseract.recognize($('#ocrCanvas'), 'chi_sim+eng', { logger: () => {} });
-    let names = [];
-    if (data.words && data.words.length) {
-      const rows = clamp(parseInt($('#ocrRows').value, 10) || 2, 1, 6);
-      const cols = clamp(parseInt($('#ocrCols').value, 10) || 4, 1, 6);
-      names = extractNamesFromGrid(mapWordsToGrid(data.words, rows, cols, size));
-    } else {
-      names = String(data.text || '').split(/\r?\n/)
-        .map(s => s.replace(/[^\u4e00-\u9fa5A-Za-z0-9· _-]/g, '').trim())
-        .filter(Boolean);
+    if(!ocrImage)await drawImageToCanvas(file);
+    const regions=ocrRegions(ocrImage.width,ocrImage.height);
+    status.textContent='正在加载 OCR 库及中英文模型…';
+    if(!await loadTesseract())throw Error('OCR 库加载失败，请检查网络');
+    if(generation!==ocrGeneration)return;
+    worker=await Tesseract.createWorker('chi_sim+eng',1);
+    if(generation!==ocrGeneration)return;
+    ocrWorker=worker;
+    await worker.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'});
+    const results=[];
+    for(let i=0;i<regions.length;i++) {
+      if(generation!==ocrGeneration)return;
+      status.textContent=`正在识别第 ${i+1} / ${regions.length} 席…`;
+      let candidates=[];
+      for(let pass=0;pass<2;pass++){
+        const {data}=await worker.recognize(makeOcrCrop(regions[i],!!pass));
+        if(generation!==ocrGeneration)return;
+        const lines=ocrLineCandidates(data.words||[]);
+        if(!lines.length)String(data.text||'').split(/\r?\n/).map(t=>t.trim()).filter(Boolean).forEach(text=>lines.push({text,confidence:0}));
+        for(const line of lines){const old=candidates.find(c=>c.text===line.text);if(old)old.confidence=Math.max(old.confidence,line.confidence);else candidates.push(line);}
+        if(candidates.length===1 && candidates[0].confidence>=85)break;
+      }
+      candidates.sort((a,b)=>b.confidence-a.confidence);
+      results.push({text:candidates[0]?.text||'',confidence:candidates[0]?.confidence||0,candidates});
     }
-    names = names.slice(0, 16);
-    renderOcrPreview(names);
-    status.textContent = names.some(Boolean) ? `识别到 ${names.filter(Boolean).length} 个候选名字，空席位保留，请核对后填入。` : '没有识别到名字，可在预览中补录。';
+    renderOcrPreview(results);
+    $('#applyOcrBtn').disabled=false;
+    status.textContent=`已逐席识别 ${results.length} 格。候选分数不是准确率；多行可点输入框选昵称，请逐席核对。`;
   } catch (e) {
-    console.error(e);
-    status.textContent = '识别失败，请换一张更清晰的截图。';
-    toast('识别失败', 'warn');
+    if(generation===ocrGeneration){status.textContent=e.message || '识别失败，请检查图片或网络';toast('识别失败，请查看提示','warn');}
   } finally {
-    btn.disabled = false;
+    if(worker && ocrWorker===worker)ocrWorker=null;
+    if(worker)await worker.terminate();
+    if(generation===ocrGeneration)btn.disabled=false;
   }
 }
 
@@ -3519,6 +3670,9 @@ function fallbackCopy(text) {
 
 // ==================== 绑定与启动 ====================
 function bindEvents() {
+  $('#audioSource').addEventListener('change',e=>{stopMic(true);state.settings.audioSource=e.target.value;save();renderRecorder();});
+  $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);if(audioSession)audioSession.gain.gain.setTargetAtTime(state.settings.audioGain,audioSession.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
+  ocrControls.forEach(id=>$('#'+id).addEventListener('input',()=>{invalidateOcr();renderOcrGrid();}));
   $('#turnApply').addEventListener('click',()=>{if(applyTurnOrder($('#turnInput').value))$('#turnInput').value='';});
   $('#undoBtn').addEventListener('click',()=>{stopDemo();const s=state.speeches.at(-1);if(s)deleteSpeech(s.id);});
   $('#copyMdBtn').addEventListener('click',()=>copyText(`## 第 ${state.meeting} 轮速报\n\n${lastBriefText}\n\n### 身份声明\n${analysis.claims.filter(c=>c.type==='role').map(c=>`- ${displayName(playerById(c.speakerId))}：${c.role}（第${c.meeting}轮，自报）`).join('\n')}\n\n### 待核对\n${analysis.evidence.map(e=>`- ${e.title}：${e.detail}`).join('\n')}`));
@@ -3569,9 +3723,9 @@ function bindEvents() {
   document.addEventListener('paste',e=>{
     if(!$('#ocrModal').classList.contains('open'))return;
     const item=[...(e.clipboardData?.items||[])].find(x=>x.type.startsWith('image/'));
-    if(item){e.preventDefault();pastedOcrFile=item.getAsFile();drawImageToCanvas(pastedOcrFile).then(()=>{$('#ocrStatus').textContent='截图已粘贴，点击识别';}).catch(()=>toast('截图读取失败','warn'));}
+    if(item){e.preventDefault();pastedOcrFile=item.getAsFile();selectOcrFile(pastedOcrFile);}
   });
-  $('#ocrFile').addEventListener('change',()=>{pastedOcrFile=null;});
+  $('#ocrFile').addEventListener('change',()=>{pastedOcrFile=null;selectOcrFile($('#ocrFile').files?.[0]);});
   $('#startMeetingBtn').addEventListener('click', startMeeting);
   $('#endMeetingBtn').addEventListener('click', endMeeting);
   $('#micBtn').addEventListener('click', toggleMic);

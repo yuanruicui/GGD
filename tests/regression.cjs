@@ -1,0 +1,280 @@
+// 运行：node tests/regression.cjs。无需第三方依赖，不访问真实麦克风。
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const elements=new Map(), storage=new Map(),timers=new Map();let timerId=0;
+function node(){return {innerHTML:'',textContent:'',value:'',options:[],style:{},dataset:{},classList:{add(){},remove(){},toggle(){},contains(){return false}},appendChild(){},remove(){},click(){},addEventListener(){},scrollIntoView(){},focus(){},select(){},get clientWidth(){return 0},querySelector(){return null}};}
+const document={querySelector(s){if(!elements.has(s))elements.set(s,node());return elements.get(s)},querySelectorAll(){return []},addEventListener(){},createElement:node,body:{dataset:{},appendChild(){}}};
+class SR{start(){this.onstart?.()}abort(){this.onend?.()}}
+const ctx={console,document,navigator:{},location:{hash:''},confirm:()=>true,Blob,URL,Date,Map,Set,Math,JSON,
+  setTimeout(fn,ms){timers.set(++timerId,{fn,ms});return timerId},clearTimeout(id){timers.delete(id)},setInterval(){},
+  localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},SpeechRecognition:SR};
+ctx.window=ctx;ctx.matchMedia=()=>({matches:false});ctx.scrollTo=()=>{};
+const inject=`window.TEST={
+ reset(){state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();renderAll();},
+ get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,
+ commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
+ get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
+ ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,get audioSession(){return audioSession}
+};`;
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../floorplans.js'),'utf8'),ctx);vm.runInContext(script.replace('document.addEventListener(\'DOMContentLoaded\', init);',inject),ctx);
+const t=ctx.TEST;let passed=0;
+function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
+function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
+test('每轮可重新排麦；历史职业身份与地点仍归原玩家',()=>{
+  const ids=t.state.players.map(p=>p.id);
+  say(2,'我是工程师，我在厨房');t.endMeeting();
+  assert(t.applyTurnOrder('5，2，7，1，3，4，6，8'));t.startMeeting();
+  t.commitSpeech('我在餐厅，过麦','mic');assert.equal(t.state.speeches.at(-1).playerId,ids[4]);
+  assert.equal(t.state.activeSpeakerId,ids[1]);assert.equal(t.state.speeches[0].playerId,ids[1]);
+  t.commitSpeech('我是7号，我在厨房，过麦','mic');assert.equal(t.state.activeSpeakerId,ids[0]);
+  t.moveSpeaker(-1);assert.equal(t.state.activeSpeakerId,ids[6]);
+  t.toggleAlive(ids[6]);assert.equal(t.state.activeSpeakerId,ids[0]);
+  assert.deepEqual(t.normalizeGame(t.state).turnOrder,t.state.turnOrder);
+});
+test('换轮未选人不误归上一轮，报号后恢复；仅填首位可轮转',()=>{
+  say(1,'我在厨房');t.endMeeting();t.commitSpeech('我在餐厅，过麦','mic');
+  assert.equal(t.state.speeches.at(-1).playerId,null);assert.equal(t.state.activeSpeakerId,null);
+  t.commitSpeech('我是5号，我在厨房','mic');assert.equal(t.state.activeSpeakerId,t.state.players[4].id);
+  assert(t.applyTurnOrder('8'));t.advanceSpeaker();assert.equal(t.state.activeSpeakerId,t.state.players[0].id);
+  const order=t.state.turnOrder;assert(!t.applyTurnOrder('1,1'));assert(!t.applyTurnOrder('2,5'));assert.equal(t.state.turnOrder,order);
+});
+test('连续转写不会一句换一个人；过麦只切一次',()=>{
+  const first=t.state.activeSpeakerId;
+  t.commitSpeech('我是工程师','mic');t.commitSpeech('我在餐厅','mic');
+  assert.equal(t.state.activeSpeakerId,first);assert.equal(t.state.speeches[1].playerId,first);
+  t.commitSpeech('我在厨房，过麦','mic');assert.equal(t.state.speeches[2].playerId,first);
+  assert.equal(t.state.activeSpeakerId,t.state.players[1].id);assert.equal(t.state.speeches[2].text,'我在厨房');
+});
+test('自报座位优先；纯过麦不污染发言',()=>{
+  t.commitSpeech('我这边3号，我是工程师','mic');assert.equal(t.state.speeches[0].playerId,t.state.players[2].id);
+  t.commitSpeech('过麦','mic');assert.equal(t.state.activeSpeakerId,t.state.players[3].id);assert.equal(t.state.speeches.length,1);
+});
+test('否定、引用和假设不产生肯定身份或位置',()=>{
+  for(const text of ['我不是警长','他说我是警长','假如我是警长','我不在厨房','我没有看到2号在厨房','我没和2号在一起']) {
+    const c=t.extractClaims(text,t.state.players[0].id,1,'x');assert(!c.some(x=>['role','selfLoc','sawAt','together'].includes(x.type)),text);
+  }
+});
+test('职业别名和英语声明归一，跨轮改口标记两条原话',()=>{
+  say(1,'I am Engineer');t.endMeeting();say(1,'我是警长');
+  assert.equal(t.state.meeting,2);const ev=t.analysis.evidence.find(x=>x.type==='身份改口');assert(ev);assert.equal(ev.quotes.length,2);
+  assert(t.analysis.claims.some(c=>c.role==='工程师'));assert(elements.get('#roleBoard').innerHTML.includes('身份待核对'));
+});
+test('正常移动不扣分；地图轨迹保留先后地点',()=>{
+  say(1,'我先在餐厅，然后去了厨房');
+  const loc=t.locationClaims().map(c=>c.loc);assert.equal(loc.join(','),'餐厅,厨房');
+  assert(!t.analysis.evidence.some(e=>e.type==='位置矛盾'));assert.equal(t.analysis.scores.get(t.state.players[0].id),0);
+});
+test('整轮互斥位置、同期目击产生待核对标记',()=>{
+  say(1,'我整轮都在餐厅');say(1,'我整轮都在厨房');say(2,'报警时看到1号在图书馆');
+  assert(t.analysis.evidence.some(e=>e.type==='位置矛盾'));assert(t.analysis.evidence.some(e=>e.type==='目击冲突'));
+});
+test('地图按轮次和地图隔离；目击不覆盖本人',()=>{
+  say(1,'我在餐厅');say(2,'看到1号在厨房');assert.equal(t.locationClaims().length,2);
+  t.endMeeting();say(1,'我在图书馆');assert.equal(t.locationClaims().length,1);
+  t.setRound('all');assert.equal(t.locationClaims().length,3);
+  t.setMap('jungle');assert.equal(t.locationClaims().length,0);
+});
+test('返回同一房间仍保留轨迹；他人移动不会写成本人位置',()=>{
+  say(1,'我从餐厅到了厨房，最后回到餐厅，我看到2号去了图书馆');
+  assert.equal(t.locationClaims().filter(c=>c.type==='selfLoc').map(c=>c.loc).join(','),'餐厅,厨房,餐厅');
+  assert.equal(t.locationClaims().filter(c=>c.type==='sawAt')[0].loc,'图书馆');
+});
+test('相同职业重复自报不误标改口；身份否认产生原话对照',()=>{
+  say(1,'我是工程师');say(1,'I am Engineer');assert(!t.analysis.evidence.some(e=>e.type==='身份改口'));
+  say(1,'我不是工程师');assert(t.analysis.evidence.some(e=>e.type==='身份改口'));
+});
+test('报点不足以构成同期矛盾；多人结伴合法',()=>{
+  say(1,'我在餐厅，我和2号在一起，我和3号在一起');say(2,'看到1号在厨房');
+  assert(!t.analysis.evidence.some(e=>['目击冲突','位置矛盾','担保冲突'].includes(e.type)));
+});
+test('否认同行不会生成反向担保；证据引用真实否认者',()=>{
+  say(1,'我和2号在一起');say(2,'我没和1号在一起');
+  const ev=t.analysis.evidence.find(e=>e.type==='担保被否认');assert(ev.title.startsWith('2号 否认'));
+  assert(!t.analysis.claims.some(c=>c.type==='together' && c.speakerId===t.state.players[1].id));
+});
+test('未知目击地点也保留；新职业可自定义后自动识别',()=>{
+  t.state.settings.customRoles.push('测试职业');say(1,'我是测试职业');say(2,'我看到1号在泉水房');
+  assert(t.analysis.claims.some(c=>c.role==='测试职业'));assert(t.locationClaims().some(c=>c.loc==='泉水房'));
+});
+test('地点别名、自定义地图地点与未知地点保留',()=>{
+  t.state.settings.customLocations.mallard=[{name:'祈祷室',aliases:['小房间']}];
+  say(1,'我在小房间');say(2,'我在神秘房间');say(3,'我在Cafeteria');
+  assert.equal(t.locationClaims().map(c=>c.loc).join(','),'祈祷室,神秘房间,餐厅');
+});
+test('删除和改归属后身份、地图、冲突同步重算',()=>{
+  say(1,'我是工程师，我在餐厅');const b=say(1,'我是警长，我在厨房');
+  assert(t.analysis.evidence.some(e=>e.type==='身份改口'));
+  t.assignSpeech(b.id,t.state.players[1].id);assert(!t.analysis.evidence.some(e=>e.type==='身份改口'));
+  t.deleteSpeech(b.id);assert.equal(t.locationClaims().length,1);
+});
+test('工程师管道不加分；自曝刀人与被动句可识别',()=>{
+  say(1,'我是工程师');say(2,'看到1号钻管道');assert.equal(t.analysis.scores.get(t.state.players[0].id),0);
+  say(3,'我是警长，我刀了4号');say(5,'4号被3号刀了');assert(t.analysis.claims.filter(c=>c.type==='kill').length>=2);
+});
+test('口令必须独立匹配，导入文本不执行控制命令',()=>{
+  t.state.settings.autoRoundCmd=true;say(1,'我刚才开会之前在餐厅');assert.equal(t.state.meeting,1);
+  t.endMeeting();t.commitSpeech('开会','mic');assert.equal(t.state.meeting,2);
+  const n=t.state.speeches.length;t.commitSpeech('过麦','import');assert.equal(t.state.speeches.length,n+1);assert.equal(t.state.speeches.at(-1).playerId,null);
+});
+test('导入边界拒绝坏结构；ID和颜色不可注入；字段保留',()=>{
+  assert.throws(()=>t.normalizeGame({players:[null],speeches:[]}));assert.throws(()=>t.normalizeGame({players:[{id:'a'},{id:'a'}],speeches:[]}));
+  const s=t.normalizeGame({players:[{id:'x" onclick="evil',color:'red" onmouseover=x'}],speeches:[{id:'s"',playerId:'x" onclick="evil',text:'我是警长',mapId:'jungle'}],settings:{mapId:'jungle'},roleNotes:[{playerId:'x" onclick="evil',role:'工程师'}]});
+  assert(/^[\w-]+$/.test(s.players[0].id));assert.equal(s.speeches[0].playerId,s.players[0].id);assert.equal(s.roleNotes.length,1);assert.equal(s.speeches[0].mapId,'jungle');
+});
+test('停止识别后迟到结果不会写入下一局',()=>{
+  t.startMic();const old=t.recog;t.stopMic();
+  old.onresult({resultIndex:0,results:[Object.assign([{transcript:'我是警长'}],{isFinal:true})]});
+  assert.equal(t.state.speeches.length,0);assert(!t.listening);
+});
+test('转写停顿只切一次；关闭设置清理定时',()=>{
+  t.state.settings.silenceSec=4;t.startMic();
+  t.recog.onresult({resultIndex:0,results:[Object.assign([{transcript:'我是工程师'}],{isFinal:true})]});
+  const job=[...timers.values()].find(x=>x.ms===4000);assert(job);job.fn();job.fn();assert.equal(t.state.activeSpeakerId,t.state.players[1].id);t.stopMic();
+});
+test('演示后新局可正常归档，记录包含地图与职业笔记',()=>{
+  t.setupDemo();t.newGame();assert(!t.state.players.some(p=>p.id.startsWith('demo_')));
+  say(1,'我是工程师，我在厨房');t.archiveGame();t.archiveGame();assert.equal(t.history.length,1);assert.equal(t.history[0].speeches[0].mapId,'mallard');
+});
+test('旧存储迁移、坏存储回退不破坏有效记录',()=>{
+  const valid=JSON.stringify(t.state);storage.set('ggd_copilot_state_v3','broken');storage.set('ggd_copilot_state_v1',valid);t.loadState();assert.equal(t.state.players.length,8);
+});
+test('中文座位前缀和带同伴位置都可解析',()=>{
+  t.commitSpeech('三号：我一直和2号在餐厅','manual');
+  assert.equal(t.state.speeches[0].playerId,t.state.players[2].id);assert.equal(t.locationClaims()[0].loc,'餐厅');
+});
+test('手机本机开始不抢麦，手动提交按设置切人',()=>{
+  t.stopMic();t.state.settings.scene='phone_local';t.startMeeting();assert(!t.listening);
+  const first=t.state.activeSpeakerId;t.commitSpeech('我是工程师');assert.notEqual(t.state.activeSpeakerId,first);
+  t.state.settings.autoAdvance=false;const current=t.state.activeSpeakerId;t.commitSpeech('我是加拿大鹅');assert.equal(t.state.activeSpeakerId,current);
+});
+test('停止演示后，已排队回调不会污染新局',()=>{
+  t.startDemo();const jobs=[...timers.values()].filter(x=>x.ms>=1050 && x.ms%1050===0);
+  t.newGame();for(const job of jobs)job.fn();assert.equal(t.state.speeches.length,0);assert(!t.listening);
+});
+test('兼容上传版本的摘要历史，不依赖top.join',()=>{
+  const child={...ctx,localStorage:{getItem:k=>k==='ggd_copilot_history_v1'?JSON.stringify([{id:'old',date:Date.now(),meeting:2,count:4,top:['测试(20)']} ]):null,setItem(){}}};
+  child.window=child;vm.createContext(child);vm.runInContext(script.replace("document.addEventListener('DOMContentLoaded', init);",inject),child);
+  assert.equal(child.TEST.history.length,1);child.TEST.renderHistory();assert(elements.get('#historyList').innerHTML.includes('测试(20)'));
+});
+test('OCR保留英文数字、空席位及重名，不把后续昵称前移',()=>{
+  const names=t.extractNamesFromGrid([[[{text:'Alice7',bbox:{x0:1}}],[],[{text:'Alice7',bbox:{x0:20}}]]]);
+  assert.equal(names.length,3);assert.equal(names[0],'Alice7');assert.equal(names[1],'');assert.equal(names[2],'Alice7');
+});
+test('地图房间别名合并到同一位置，不制造同期冲突',()=>{
+  t.setMap('goosechapel');say(1,'我全程在监狱');say(1,'我全程在警察局');
+  assert.equal(new Set(t.locationClaims().map(c=>c.loc)).size,1);
+  assert(!t.analysis.evidence.some(e=>e.type==='位置矛盾'));
+  t.setMap('mothergoose');say(2,'我全程在军械库');say(2,'我全程在武器室');
+  assert.equal(new Set(t.locationClaims().map(c=>c.loc)).size,1);
+});
+test('自定义职业与地点使用对象同名键不崩溃',()=>{
+  t.state.settings.customRoles.push('constructor','__proto__');
+  t.state.settings.customLocations.mallard=[{name:'constructor',aliases:['测试房间']}];
+  say(1,'我是constructor，我在测试房间');
+  assert(t.analysis.claims.some(c=>c.role==='constructor'));assert(t.locationClaims().some(c=>c.loc==='constructor'));
+});
+test('七张底图有房间轮廓，锚点与多边形坐标位于画布内',()=>{
+  const plans=ctx.GGD_FLOORPLANS;assert.equal(Object.keys(plans).length,7);
+  for(const plan of Object.values(plans))for(const r of plan.rooms){
+    assert(r.x>0&&r.x<plan.width&&r.y>0&&r.y<plan.height,r.name);
+    const points=r.points.split(' ').map(s=>s.split(',').map(Number));assert(points.length>=3);
+    for(const [x,y] of points)assert(Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=plan.width&&y>=0&&y<=plan.height,r.name);
+  }
+});
+test('地图截图房间英文名归一后可定位',()=>{
+  say(1,'我在Library');say(2,'我在Sun Room');
+  const tr=t.mapTracking(t.locationClaims());assert.equal(tr.latest.length,2);
+  assert.equal(tr.roomFor(tr.latest[0]).name,'图书馆');assert.equal(tr.roomFor(tr.latest[1]).name,'阳光房');
+});
+test('SVG轨迹支持折返，跨轮不连线',()=>{
+  t.setPlayer(t.state.players[0].id);say(1,'我从餐厅到了厨房，最后回到餐厅');t.endMeeting();say(1,'我在图书馆');t.setRound('all');
+  const tr=t.mapTracking(t.locationClaims());assert.equal(tr.segments.length,2);
+  assert.equal(tr.segments[1].to.name,'餐厅');assert.equal(tr.latest.length,2);
+  assert(t.renderFloorplan(tr).includes('floor-route'));assert(t.renderFloorplan(tr).includes('data-goto='));
+});
+test('未知地点中断轨迹，不捏造跨未知位置直线',()=>{
+  t.setPlayer(t.state.players[0].id);say(1,'我在餐厅');say(1,'我在神秘房间');say(1,'我在厨房');
+  const tr=t.mapTracking(t.locationClaims());assert.equal(tr.segments.length,0);
+  assert.equal(t.mapTracking(t.locationClaims(),2).latest[0].loc,'神秘房间');
+  assert(!tr.roomFor(t.locationClaims()[1]));
+});
+test('回放没有未来位置，目击与自报分别保留',()=>{
+  say(1,'我在餐厅');say(2,'看到1号在厨房');say(1,'我在图书馆');
+  const tr=t.mapTracking(t.locationClaims(),2);assert.equal(tr.latest.length,2);
+  assert(!tr.visible.some(c=>c.loc==='图书馆'));assert.equal(t.mapTracking(t.locationClaims(),0).latest.length,0);
+  assert(t.renderFloorplan(tr).includes('floor-pin witness'));
+});
+test('未覆盖地图保留口述，没有虚构底图',()=>{
+  t.setMap('sands');say(1,'我在神秘房间');const tr=t.mapTracking(t.locationClaims());
+  assert.equal(tr.latest.length,1);assert(!tr.roomFor(tr.latest[0]));assert(!t.renderFloorplan(tr).includes('<svg'));
+});
+test('多人同房间聚合标记，展开后所有原话仍可追溯',()=>{
+  for(let seat=1;seat<=8;seat++)say(seat,'我在餐厅');
+  const svg=t.renderFloorplan(t.mapTracking(t.locationClaims()));
+  assert.equal((svg.match(/class="floor-pin /g)||[]).length,3);
+  assert(svg.includes('data-room="餐厅"'));assert(svg.includes('>+6<'));
+  t.showMapRoom('餐厅');assert.equal((elements.get('#mapRoomDetails').innerHTML.match(/data-goto=/g)||[]).length,8);
+});
+test('OCR按行合并，不把昵称与按钮拼在一起；符号和繁体不丢',()=>{
+  const word=(text,x,y,confidence=90)=>({text,confidence,bbox:{x0:x,x1:x+20,y0:y,y1:y+20}});
+  const lines=t.ocrLineCandidates([word('准备',0,100,99),word('鵝',0,10),word('·A_7',25,12)]);
+  assert.equal(lines.length,1);assert.equal(lines[0].text,'鵝·A_7');
+});
+test('OCR裁剪坐标保留原图比例及空位；反向边界与超16席拒绝',()=>{
+  for(const [id,value] of Object.entries({ocrRows:2,ocrCols:4,ocrLeft:10,ocrTop:20,ocrRight:90,ocrBottom:80,ocrBandTop:50,ocrBandBottom:100}))document.querySelector('#'+id).value=String(value);
+  const r=t.ocrRegions(2000,1000);assert.equal(r.length,8);assert.equal(r[0].x,200);assert.equal(r[0].y,350);assert.equal(r[0].w,400);assert(Math.abs(r[0].h-150)<1e-9);assert(Math.abs(r[4].y-650)<1e-9);
+  document.querySelector('#ocrRight').value='5';assert.throws(()=>t.ocrRegions(2000,1000));
+  document.querySelector('#ocrRight').value='90';document.querySelector('#ocrRows').value='6';assert.throws(()=>t.ocrRegions(2000,1000));
+});
+test('更换截图或网格会清空旧结果并禁止填入',()=>{
+  t.renderOcrPreview([{text:'甲',confidence:90,candidates:[{text:'甲'}]}]);assert(elements.get('#ocrPreview').innerHTML.includes('甲'));
+  t.invalidateOcr();assert.equal(elements.get('#ocrPreview').innerHTML,'');assert.equal(elements.get('#applyOcrBtn').disabled,true);
+});
+test('不支持音轨的浏览器明确失败，不偷偷回退默认麦克风',()=>{
+  ctx.navigator.userAgent='Mozilla/5.0 Chrome/134.0.0.0';assert.equal(t.trackRecognitionSupported(),false);
+  t.state.settings.audioSource='shared';t.startMic();assert.equal(t.listening,false);assert.equal(t.recog,null);
+  assert(elements.get('#recStatus').textContent.includes('不支持'));
+});
+(async()=>{
+  const originalUA=ctx.navigator.userAgent;
+  ctx.navigator.userAgent='Mozilla/5.0 Chrome/140.0.0.0';
+  let finishPermission;
+  ctx.navigator.mediaDevices={getUserMedia:()=>new Promise(resolve=>finishPermission=resolve)};
+  t.reset();t.state.settings.audioSource='enhanced';t.startMic();t.stopMic();
+  let released=false;finishPermission({getTracks:()=>[{stop(){released=true}}]});await new Promise(setImmediate);
+  assert(released);assert.equal(t.audioSession,null);assert.equal(t.listening,false);passed++;console.log('PASS 取消录音后迟到的授权释放音轨');
+  let closed=0,stopped=0;const track=()=>({kind:'audio',readyState:'live',stop(){stopped++;this.readyState='ended'},addEventListener(){}});
+  const sourceTrack=track(),outputTrack=track();
+  const parameter=()=>({value:0,setTargetAtTime(){}});
+  const audioNode=()=>({connect(next){return next}});
+  ctx.AudioContext=class {
+    createMediaStreamSource(){return audioNode()}createBiquadFilter(){return {...audioNode(),frequency:parameter()}}
+    createGain(){return {...audioNode(),gain:parameter()}}
+    createDynamicsCompressor(){return {...audioNode(),threshold:parameter(),knee:parameter(),ratio:parameter(),attack:parameter(),release:parameter()}}
+    createMediaStreamDestination(){return {...audioNode(),stream:{getAudioTracks:()=>[outputTrack],getTracks:()=>[outputTrack]}}}
+    resume(){return Promise.resolve()}close(){closed++;return Promise.resolve()}
+  };
+  ctx.navigator.mediaDevices={getDisplayMedia:async()=>({getTracks:()=>[sourceTrack],getAudioTracks:()=>[sourceTrack]})};
+  t.reset();t.state.settings.audioSource='shared';t.startMic();const r=t.recog;let received;
+  r.start=track=>{received=track;r.onstart()};await new Promise(setImmediate);
+  assert.equal(received,outputTrack);assert.notEqual(received,sourceTrack);assert.equal(t.audioSession.gain.gain.value,2);
+  t.stopMic();assert.equal(closed,1);assert.equal(stopped,2);passed++;console.log('PASS 共享输入增强后的音轨真正传入识别，停止释放全部资源');
+  ctx.navigator.mediaDevices={getDisplayMedia:async()=>({getTracks:()=>[track()],getAudioTracks:()=>[]})};
+  t.reset();t.state.settings.audioSource='shared';t.startMic();await new Promise(setImmediate);
+  assert.equal(t.listening,false);assert(elements.get('#recStatus').textContent.includes('没有音轨'));passed++;console.log('PASS 无共享音轨明确报错');
+  ctx.navigator.userAgent=originalUA;delete ctx.AudioContext;delete ctx.navigator.mediaDevices;
+  t.reset();say(3,'我是工程师，我在餐厅');t.state.activeSpeakerId=t.state.players[2].id;
+  let exported;ctx.URL={createObjectURL(blob){exported=blob;return 'blob:test'},revokeObjectURL(){}};
+  t.exportCurrentGame();const restored=t.normalizeGame(JSON.parse(await exported.text()).state);
+  assert.equal(restored.activeSpeakerId,t.state.activeSpeakerId);assert.equal(restored.startedAt,t.state.startedAt);
+  assert.equal(restored.meeting,t.state.meeting);passed++;console.log('PASS 导出往返保留当前发言人、计时、地图与轮次');
+  t.reset();say(1,'我是工程师');const before=t.state;
+  assert.equal(await t.importCurrentGame({text:async()=>JSON.stringify({players:[null],speeches:[]})}),false);assert.equal(t.state,before);
+  console.log('PASS 原子导入失败不改动原局');
+  t.state.settings.scene='phone_local';
+  const payload=JSON.parse(JSON.stringify(t.state));payload.settings.scene='pc';payload.settings.mapId='jungle';payload.settings.customLocations.jungle=[{name:'神殿侧室',aliases:['侧室']}];payload.roleNotes=[{playerId:payload.players[0].id,role:'工程师',meeting:1,ts:Date.now()}];
+  assert.equal(await t.importCurrentGame({text:async()=>JSON.stringify({version:3,state:payload})}),true);
+  assert.equal(t.state.settings.scene,'phone_local');assert.equal(t.state.settings.mapId,'jungle');assert.equal(t.state.roleNotes.length,1);assert.equal(t.state.settings.customLocations.jungle[0].name,'神殿侧室');
+  console.log(`PASS 有效导入保留地图别名与职业笔记，并保留本机场景\n${passed+2} 项通过`);
+})().catch(e=>{console.error(e);process.exitCode=1});
