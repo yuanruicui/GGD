@@ -1760,14 +1760,16 @@ function applyCloudResult(s,utterances,channel=s) {
   if(!Array.isArray(utterances))throw Error('云端分句格式无效');
   clearTimeout(silenceTimer);
   let pending='';
-  for(const u of utterances){
+  for(const [index,u] of utterances.entries()){
     if(!u||typeof u.text!=='string'||!u.text.trim())continue;
-    if(Number.isFinite(u.start_time)&&!channel.speakers.has(u.start_time))channel.speakers.set(u.start_time,state.activeSpeakerId);
+    // result_type=full 的首句在真实二遍响应中会省略零起点；其余缺失/错误时间仍拒绝。
+    const start=u.start_time===undefined&&index===0?0:u.start_time;
+    if(Number.isFinite(start)&&start>=0&&!channel.speakers.has(start))channel.speakers.set(start,state.activeSpeakerId);
     if(u.definite===true){
-      if(!Number.isFinite(u.start_time)||!Number.isFinite(u.end_time)||u.end_time<u.start_time)throw Error('云端分句缺少有效时间戳');
-      const key=u.start_time+':'+u.end_time;
+      if(!Number.isFinite(start)||start<0||!Number.isFinite(u.end_time)||u.end_time<start)throw Error('云端分句缺少有效时间戳');
+      const key=start+':'+u.end_time;
       if(channel.confirmed.has(key))continue;
-      channel.confirmed.add(key);commitSpeech(u.text,'mic',channel.speakers.get(u.start_time)??null,{cloudFinal:true});
+      channel.confirmed.add(key);commitSpeech(u.text,'mic',channel.speakers.get(start)??null,{cloudFinal:true});
     }else pending+=u.text;
   }
   interimText=pending;scheduleTurnPause();renderRecorder();

@@ -453,6 +453,30 @@ test('云端取消后迟到结果不能进入新局，无效分句不能落库',
   const s=cloudStub();t.setCloud(s);assert.throws(()=>t.applyCloudResult(s,[{text:'无时间戳',definite:true}]),/时间戳/);
   t.stopMic(true);t.applyCloudResult(s,[{text:'迟到',start_time:0,end_time:200,definite:true}]);assert.equal(t.state.speeches.length,0);
 });
+test('真实二遍首句省略零起点，定稿仍归初次发言人且不重复过麦',()=>{
+  const s=cloudStub(),first=t.state.activeSpeakerId;t.setCloud(s);
+  t.applyCloudResult(s,[{text:'我在厨房',end_time:600,definite:false}]);
+  t.state.activeSpeakerId=t.state.players[2].id;
+  const u={text:'我在厨房，过麦。',end_time:7942,definite:true};
+  t.applyCloudResult(s,[u]);assert.equal(t.state.speeches[0].playerId,first);
+  const next=t.state.activeSpeakerId;t.applyCloudResult(s,[u]);t.applyCloudResult(s,[{...u,start_time:0}]);
+  assert.equal(t.state.speeches.length,1);assert.equal(t.state.activeSpeakerId,next);assert(t.listening);
+});
+test('首句省略时间后全量返回第二句，同文发言仍独立保留',()=>{
+  const s=cloudStub();t.setCloud(s);
+  const first={text:'我在厨房',end_time:900,definite:true};t.applyCloudResult(s,[first]);
+  t.state.activeSpeakerId=t.state.players[1].id;
+  const second={text:'我在厨房',start_time:1400,end_time:2400,definite:true};
+  t.applyCloudResult(s,[first,second]);t.applyCloudResult(s,[first,second]);
+  assert.equal(t.state.speeches.length,2);assert.equal(t.state.speeches[1].playerId,t.state.players[1].id);
+});
+test('零起点兼容不放过空值、负值、缺结束时间或后续句缺起点',()=>{
+  const s=cloudStub();t.setCloud(s);
+  for(const fields of [{start_time:null,end_time:900},{start_time:-1,end_time:900},{start_time:'0',end_time:900},{end_time:-1},{}])
+    assert.throws(()=>t.applyCloudResult(s,[{text:'不合法',definite:true,...fields}]),/时间戳/);
+  assert.throws(()=>t.applyCloudResult(s,[{text:''},{text:'后续缺起点',end_time:1900,definite:true}]),/时间戳/);
+  assert.equal(t.state.speeches.length,0);
+});
 test('结束本轮等待云端末句确认，再关闭会议且麦克风释放',()=>{
   let flush=false,stopped=false;const s={...cloudStub(),ready:true,input:{disconnect(){}},stream:{getTracks:()=>[{stop(){stopped=true}}]},processor:{port:{postMessage(v){flush=v==='flush'}},disconnect(){}}};
   t.setCloud(s);t.endMeeting();assert(flush);assert(stopped);assert.equal(t.state.meetingActive,true);
