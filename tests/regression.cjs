@@ -6,17 +6,17 @@ const elements=new Map(), storage=new Map(),timers=new Map();let timerId=0;
 function node(){return {innerHTML:'',textContent:'',value:'',options:[],style:{},dataset:{},classList:{add(){},remove(){},toggle(){},contains(){return false}},appendChild(){},remove(){},click(){},addEventListener(){},scrollIntoView(){},focus(){},select(){},get clientWidth(){return 0},querySelector(){return null}};}
 const document={querySelector(s){if(!elements.has(s))elements.set(s,node());return elements.get(s)},querySelectorAll(){return []},addEventListener(){},createElement:node,body:{dataset:{},appendChild(){}}};
 class SR{start(){this.onstart?.()}abort(){this.onend?.()}}
-const ctx={console,document,navigator:{},location:{hash:''},confirm:()=>true,Blob,URL,Date,Map,Set,Math,JSON,
+const ctx={console,document,navigator:{},location:{hash:''},confirm:()=>true,Blob,URL,Date,Map,Set,Math,JSON,TextDecoder,
   setTimeout(fn,ms){timers.set(++timerId,{fn,ms});return timerId},clearTimeout(id){timers.delete(id)},setInterval(){},
   localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},SpeechRecognition:SR};
 ctx.window=ctx;ctx.matchMedia=()=>({matches:false});ctx.scrollTo=()=>{};
 const inject=`window.TEST={
  reset(){state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
- get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,
+ get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
- ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,
- setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},
+ ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
+ setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
  composeOcrRoster,setOcrResults,loadSelfProfile,saveSelfProfile,refreshOcrRoster,get selfProfile(){return selfProfile},setSelfProfile(p){selfProfile=p},get ocrRows(){return ocrPreviewRows},get ocrRawResults(){return ocrRawResults}
 };`;
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../floorplans.js'),'utf8'),ctx);vm.runInContext(script.replace('document.addEventListener(\'DOMContentLoaded\', init);',inject),ctx);
@@ -196,6 +196,20 @@ test('手机本机开始不抢麦，手动提交按设置切人',()=>{
   t.stopMic();t.state.settings.scene='phone_local';t.startMeeting();assert(!t.listening);
   const first=t.state.activeSpeakerId;t.commitSpeech('我是工程师');assert.notEqual(t.state.activeSpeakerId,first);
   t.state.settings.autoAdvance=false;const current=t.state.activeSpeakerId;t.commitSpeech('我是加拿大鹅');assert.equal(t.state.activeSpeakerId,current);
+});
+test('电脑玩手机记录场景切到默认麦克风，保留原局且允许连续记录',()=>{
+  say(1,'我是工程师，我在厨房');const before=JSON.stringify(t.state.speeches);
+  t.state.settings.audioSource='shared';t.selectScene('pc_phone');
+  assert.equal(t.state.settings.audioSource,'browser');assert.equal(t.state.settings.scene,'pc_phone');assert.equal(JSON.stringify(t.state.speeches),before);
+  assert.equal(elements.get('#audioSource').disabled,true);assert(elements.get('#sceneHint').innerHTML.includes('电脑玩 · 手机收音记录'));
+  t.startMic();assert(t.listening);t.stopMic();
+  const normalized=t.normalizeGame({...t.state,settings:{scene:'pc_phone',audioSource:'enhanced'}});
+  assert.equal(normalized.settings.scene,'pc_phone');assert.equal(normalized.settings.audioSource,'browser');
+});
+test('手机收音场景在不安全页面提示HTTPS，不假装已开始聆听',()=>{
+  t.state.settings.scene='pc_phone';ctx.isSecureContext=false;
+  try{t.startMic();assert(!t.listening);assert.equal(t.recog,null);assert(elements.get('#recStatus').textContent.includes('HTTPS'));}
+  finally{delete ctx.isSecureContext;}
 });
 test('停止演示后，已排队回调不会污染新局',()=>{
   t.startDemo();const jobs=[...timers.values()].filter(x=>x.ms>=1050 && x.ms%1050===0);
@@ -394,10 +408,38 @@ test('不支持音轨的浏览器明确失败，不偷偷回退默认麦克风',
   t.state.settings.audioSource='shared';t.startMic();assert.equal(t.listening,false);assert.equal(t.recog,null);
   assert(elements.get('#recStatus').textContent.includes('不支持'));
 });
+test('通用OCR从模型元数据读取字典，拒绝缺失或截断字段',()=>{
+  const field=(tag,value)=>{const bytes=Buffer.from(value);return Buffer.concat([Buffer.from([tag,bytes.length]),bytes]);};
+  const meta=Buffer.concat([field(10,'character'),field(18,'淼\nY\n々')]);
+  const model=Buffer.concat([Buffer.from([8,6]),field(58,'unused graph'),field(114,meta)]);
+  assert.equal(t.portableCharacters(model).join('|'),'|淼|Y|々| ');
+  assert.throws(()=>t.portableCharacters(model.subarray(0,-1)),/不完整/);
+  assert.throws(()=>t.portableCharacters(Buffer.from([8,6])),/缺少/);
+});
+test('通用OCR解码保留被空白隔开的重复字和符号，拒绝错配字典',()=>{
+  const chars=['','淼','Y','々',' '],indices=[1,1,0,1,0,2,2,3,0];
+  const data=new Float32Array(indices.length*chars.length);indices.forEach((v,i)=>data[i*chars.length+v]=.95);
+  const output={dims:[1,indices.length,chars.length],data};
+  const result=t.decodePortableText(output,chars);assert.equal(result.text,'淼淼Y々');assert(result.confidence>94);
+  assert.throws(()=>t.decodePortableText(output,['','淼']),/不匹配/);
+});
+test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
+  const data=new Uint8ClampedArray(2*48*4);data.set([255,0,0,255,0,0,255,255]);
+  const result=t.portableTensor({width:2,height:48,data}),plane=48*320;
+  assert.equal(result.dims.join(','),'1,3,48,320');
+  assert.equal(result.data[0],-1);assert.equal(result.data[1],1);assert.equal(result.data[2*plane],1);assert.equal(result.data[plane],-1);
+  assert.equal(result.data[2],0);assert.equal(result.data[plane+319],0);
+});
 (async()=>{
+  t.reset();document.querySelector('#ocrEngine').value='portable';document.querySelector('#ocrLayout').value='auto';document.querySelector('#ocrFile').files=[{}];
+  t.setOcrImage({width:100,height:100},[{x:.1,y:.2,w:.25,h:.2}]);
+  let resolvePortable;t.setPortableSession(new Promise(resolve=>resolvePortable=resolve));
+  const portable=t.runOcr();await new Promise(setImmediate);t.invalidateOcr();resolvePortable({session:{},characters:[]});await portable;
+  assert.equal(elements.get('#ocrPreview').innerHTML,'');assert.equal(elements.get('#applyOcrBtn').disabled,true);
+  t.setPortableSession(null);passed++;console.log('PASS 通用OCR取消后迟到的模型不恢复旧候选');
   t.reset();ctx.location.hostname='127.0.0.1';document.querySelector('meta[name="ggd-local-ocr"]').content='apple-vision';
   t.setSelfProfile({name:'本人',seat:0,included:false});
-  document.querySelector('#ocrLayout').value='auto';document.querySelector('#ocrFile').files=[{}];
+  document.querySelector('#ocrEngine').value='native';document.querySelector('#ocrLayout').value='auto';document.querySelector('#ocrFile').files=[{}];
   t.setOcrImage({width:100,height:100,toBlob:resolve=>resolve(new Blob(['image']))},[{x:.1,y:.2,w:.25,h:.2}]);
   let resolveFetch,signal;ctx.AbortController=AbortController;
   ctx.fetch=(_,options)=>{signal=options.signal;return new Promise(resolve=>resolveFetch=resolve)};
@@ -453,5 +495,8 @@ test('不支持音轨的浏览器明确失败，不偷偷回退默认麦克风',
   const payload=JSON.parse(JSON.stringify(t.state));payload.settings.scene='pc';payload.settings.mapId='jungle';payload.settings.customLocations.jungle=[{name:'神殿侧室',aliases:['侧室']}];payload.roleNotes=[{playerId:payload.players[0].id,role:'工程师',meeting:1,ts:Date.now()}];
   assert.equal(await t.importCurrentGame({text:async()=>JSON.stringify({version:3,state:payload})}),true);
   assert.equal(t.state.settings.scene,'phone_local');assert.equal(t.state.settings.mapId,'jungle');assert.equal(t.state.roleNotes.length,1);assert.equal(t.state.settings.customLocations.jungle[0].name,'神殿侧室');
+  t.state.settings.scene='pc_phone';payload.settings.audioSource='shared';
+  assert.equal(await t.importCurrentGame({text:async()=>JSON.stringify({version:3,state:payload})}),true);
+  assert.equal(t.state.settings.scene,'pc_phone');assert.equal(t.state.settings.audioSource,'browser');passed++;console.log('PASS 手机记录导入电脑对局后仍使用手机麦克风');
   console.log(`PASS 有效导入保留地图别名与职业笔记，并保留本机场景\n${passed+2} 项通过`);
 })().catch(e=>{console.error(e);process.exitCode=1});
