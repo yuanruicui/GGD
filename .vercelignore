@@ -11,4 +11,3 @@ __pycache__
 *.command
 local_ocr_server.py
 Dockerfile.asr
-render.yaml

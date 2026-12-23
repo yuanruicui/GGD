@@ -94,8 +94,6 @@ def origin_allowed(request, env):
     origin = request.headers.get('Origin', '')
     allowed = [s.strip().rstrip('/') for s in env.get('ASR_ALLOWED_ORIGINS', '').split(',') if s.strip()]
     # 使用托管平台注入的公开网址，不信任客户端 Host 来扩展白名单。
-    if env.get('RENDER_EXTERNAL_URL', '').startswith('https://'):
-        allowed.append(env['RENDER_EXTERNAL_URL'].rstrip('/'))
     for key in ('VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
         if env.get(key):
             allowed.append('https://' + env[key].rstrip('/'))

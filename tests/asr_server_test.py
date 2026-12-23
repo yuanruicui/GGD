@@ -57,9 +57,10 @@ class ProtocolTests(unittest.TestCase):
             server.credentials({})
 
     def test_hosted_origin_requires_configured_or_platform_origin(self):
-        env = {'ASR_ALLOWED_ORIGINS': 'https://ggd-xianggu.vercel.app',
-               'RENDER_EXTERNAL_URL': 'https://example.onrender.com/'}
-        for origin in ['https://ggd-xianggu.vercel.app', 'https://example.onrender.com']:
+        env = {'ASR_ALLOWED_ORIGINS': 'https://custom.example.test',
+               'VERCEL_URL': 'ggd-preview.vercel.app',
+               'VERCEL_PROJECT_PRODUCTION_URL': 'ggd-xianggu.vercel.app'}
+        for origin in ['https://custom.example.test', 'https://ggd-preview.vercel.app', 'https://ggd-xianggu.vercel.app']:
             self.assertTrue(server.origin_allowed(SimpleNamespace(headers={'Origin': origin}, host='other.invalid'), env))
         for origin in ['', 'null', 'https://other.invalid']:
             self.assertFalse(server.origin_allowed(SimpleNamespace(headers={'Origin': origin}, host='other.invalid'), env))

@@ -1215,7 +1215,6 @@ const GENERIC_ROLES = ['鹅','鸭子','未知'];
 const LOCATIONS = ['大堂','餐厅','厨房','引擎室','指挥室','医疗室','实验室','保安室','储藏室','酒窖','军械库','墓地','走廊','卧室','钟楼','码头','温室','冰库','熔炉','监狱','花园','图书馆','岗亭','通风口'];
 const COLORS = ['#5eead4','#93c5fd','#f0abfc','#fcd34d','#86efac','#fca5a5','#c4b5fd','#fdba74','#67e8f9','#f9a8d4','#a3e635','#e5e7eb','#7dd3fc','#fda4af','#bef264','#d8b4fe'];
 const CN_NUM = ['','一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五','十六'];
-const SEV_LABEL = { high:'高', medium:'中', low:'低' };
 
 // 地图名来源：Goose Goose Duck Wiki / Maps；地点仅作为口述索引，不推断物理距离。
 const MAPS = [
@@ -1380,7 +1379,6 @@ let wantListen = false;
 let listenActive = false;
 let restartTimer = null;
 let focusPlayerId = null;
-let timerHandle = null;
 let lastRecordError = '';
 let wakeLock = null;
 let silenceTimer = null;
@@ -3980,10 +3978,6 @@ function ocrLineCandidates(words) {
   })).filter(l=>l.text && !/^(准备|已准备|未准备|房主|邀请|退出|开始游戏|READY|NOTREADY)$/i.test(l.text))
     .sort((a,b)=>b.confidence-a.confidence);
 }
-function extractNamesFromGrid(cells) {
-  return cells.flatMap(row=>row.map(ws=>ocrLineCandidates(ws)[0]?.text || ''));
-}
-
 function renderOcrPreview(results,regions=[]) {
   const wrap = $('#ocrPreview');
   if (!results.length) {

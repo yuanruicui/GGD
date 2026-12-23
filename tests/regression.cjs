@@ -14,7 +14,7 @@ const inject=`window.TEST={
  reset(){stopMic(true);state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
- get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
+ get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
  cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
@@ -222,7 +222,7 @@ test('兼容上传版本的摘要历史，不依赖top.join',()=>{
   assert.equal(child.TEST.history.length,1);child.TEST.renderHistory();assert(elements.get('#historyList').innerHTML.includes('测试(20)'));
 });
 test('OCR保留英文数字、空席位及重名，不把后续昵称前移',()=>{
-  const names=t.extractNamesFromGrid([[[{text:'Alice7',bbox:{x0:1}}],[],[{text:'Alice7',bbox:{x0:20}}]]]);
+  const names=t.composeOcrRoster([{text:'Alice7'},{text:''},{text:'Alice7'}],{name:'Alice7',seat:1,included:true}).map(r=>r.text);
   assert.equal(names.length,3);assert.equal(names[0],'Alice7');assert.equal(names[1],'');assert.equal(names[2],'Alice7');
 });
 test('地图房间别名合并到同一位置，不制造同期冲突',()=>{

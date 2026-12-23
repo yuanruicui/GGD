@@ -41,7 +41,7 @@
 
 `standalone.html` 已内嵌地图脚本，但 OCR 首次仍需联网；双击打开不等于具备云端语音后端。豆包录音请通过 HTTPS 网站或本机 localhost 使用。
 
-Mac 还可选择系统 Vision 识别，见 [Mac 本机高精度识名](本机高精度识名.md)。
+Mac 还可选择系统 Vision 识别，见 [本机识别步骤](跨设备使用说明.md#mac-vision可选)。
 
 ## 本地启动豆包语音版
 
@@ -112,10 +112,11 @@ Hobby 单次函数连接最多 300 秒；前端约 240 秒计划续接，复用�
 ```bash
 node tests/regression.cjs
 .venv/bin/python -m unittest discover -s tests -p '*asr*test.py'
+python3 tests/local_ocr_server_test.py
 python3 build_vercel.py
 ```
 
-当前包含 **86 项页面回归、17 项语音后端测试**。自动检查使用模拟麦克风及本地协议替身，不消耗真实豆包额度；不能代替手机真机验收。
+当前包含 **86 项页面回归、17 项语音后端测试、5 项本机 OCR 测试**。自动检查使用模拟麦克风及本地协议替身，不消耗真实豆包额度；不能代替手机真机验收。
 
 | 文件 | 作用 |
 | --- | --- |
@@ -129,4 +130,4 @@ python3 build_vercel.py
 
 修改 `index.html` 或 `floorplans.js` 后，需要同步 `standalone.html`：将页面中的外部地图脚本引用替换为内联的 `floorplans.js` 内容。检查通过后再提交推送；连接仓库的 Vercel 项目会自动部署。
 
-更多说明：[跨设备使用](跨设备使用说明.md) · [Mac Vision OCR](本机高精度识名.md) · [豆包接入与排错](豆包实时识别接入.md)。OCR 模型和运行库的来源见 [跨设备说明中的来源列表](跨设备使用说明.md#模型与运行库来源)。
+更多说明：[跨设备与 OCR](跨设备使用说明.md) · [豆包接入与排错](豆包实时识别接入.md) · [产品规则与数据约定](需求文档.md)。
