@@ -15,7 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
- cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
+ cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
  composeOcrRoster,setOcrResults,loadSelfProfile,saveSelfProfile,refreshOcrRoster,get selfProfile(){return selfProfile},setSelfProfile(p){selfProfile=p},get ocrRows(){return ocrPreviewRows},get ocrRawResults(){return ocrRawResults}
@@ -452,6 +452,63 @@ test('音频工作线程44.1/48kHz跨块重采样，200ms分包及尾包正确',
     assert.equal(packets.reduce((n,x)=>n+x.pcm.byteLength,0),Math.floor(samples*16000/sampleRate)*2);
     assert(packets.slice(0,-1).every(x=>x.pcm.byteLength===6400));assert.equal(new DataView(packets[0].pcm).getInt16(0,true),8192);assert(output.at(-1).flushed);
   }
+});
+function cloudFixture(){
+  const sockets=[];let stopped=0,closed=0,graphs=0;
+  ctx.WebSocket=class {
+    static OPEN=1;
+    constructor(){this.readyState=1;this.bufferedAmount=0;this.sent=[];sockets.push(this)}
+    send(data){this.sent.push(data)}close(){this.readyState=3;this.onclose?.()}
+    message(data){this.onmessage({data:JSON.stringify(data)})}
+  };
+  const audio=()=>({connect(next){return next},disconnect(){}});
+  ctx.AudioWorkletNode=class {constructor(){Object.assign(this,audio());this.port={postMessage(){}};graphs++}};
+  const track={stop(){stopped++},addEventListener(){}};
+  const s={round:t.state.meeting,url:'wss://fixture/api/asr',password:'fixture-password',channels:[],ready:false,finishing:false,
+    stream:{getTracks:()=>[track],getAudioTracks:()=>[track]},context:{
+      createMediaStreamSource:audio,createBiquadFilter:()=>({...audio(),frequency:{}}),createGain:()=>({...audio(),gain:{}}),
+      createDynamicsCompressor:()=>({...audio(),threshold:{},ratio:{}}),close(){closed++;return Promise.resolve()}}};
+  t.setCloud(s);t.connectCloudChannel(s);sockets[0].onopen();sockets[0].message({type:'ready',rolloverAfter:240});
+  return {s,sockets,get stopped(){return stopped},get closed(){return closed},get graphs(){return graphs}};
+}
+test('云端续接不重开麦克风，音频切换后先等旧末句再归属新发言',()=>{
+  const f=cloudFixture(),s=f.s,old=f.sockets[0],processor=s.processor;
+  timers.get(s.current.rollover).fn();const next=f.sockets[1];next.onopen();
+  processor.port.onmessage({data:{pcm:'before',rms:.2}});assert.equal(old.sent.at(-1),'before');
+  next.message({type:'ready',rolloverAfter:240});
+  assert.equal(JSON.parse(old.sent.at(-1)).type,'stop');
+  processor.port.onmessage({data:{pcm:'after',rms:.2}});assert.equal(next.sent.at(-1),'after');
+  const result=text=>({type:'result',utterances:[{text,start_time:0,end_time:1000,definite:true}]});
+  next.message(result('我是工程师'));assert.equal(t.state.speeches.length,0);
+  old.message(result('我在厨房，过麦'));assert.equal(t.state.speeches.length,1);
+  old.message({type:'done'});assert.equal(t.state.speeches.length,2);
+  assert.equal(t.state.speeches[0].playerId,t.state.players[0].id);
+  assert.equal(t.state.speeches[1].playerId,t.state.players[1].id);
+  next.message(result('我是工程师'));assert.equal(t.state.speeches.length,2);
+  old.onclose();assert(t.listening);assert.equal(f.stopped,0);assert.equal(f.closed,0);assert.equal(f.graphs,1);assert.equal(s.processor,processor);
+  t.finishCloudRecording();processor.port.onmessage({data:{flushed:true}});assert.equal(JSON.parse(next.sent.at(-1)).type,'stop');
+  next.message({type:'done'});assert.equal(t.listening,false);assert.equal(f.closed,1);
+});
+test('续接准备中停止会取消新连接，并保留旧连接最后一句',()=>{
+  const f=cloudFixture();timers.get(f.s.current.rollover).fn();const next=f.sockets[1];
+  t.finishCloudRecording();assert.equal(next.readyState,3);
+  next.message({type:'ready'});assert.equal(f.s.current.socket,f.sockets[0]);
+  f.sockets[0].message({type:'result',utterances:[{text:'最后一句',start_time:0,end_time:500,definite:true}]});
+  f.sockets[0].message({type:'done'});assert.equal(t.state.speeches.length,1);assert.equal(t.listening,false);assert.equal(f.graphs,1);
+});
+test('续接期间结束会议，要等两路定稿；迟到消息不能污染新局',()=>{
+  const f=cloudFixture();timers.get(f.s.current.rollover).fn();const next=f.sockets[1];next.message({type:'ready'});
+  let ended=0;t.finishCloudRecording(()=>ended++);
+  next.message({type:'result',utterances:[{text:'新句',start_time:0,end_time:500,definite:true}]});next.message({type:'done'});
+  assert.equal(ended,0);assert(t.listening);
+  f.sockets[0].message({type:'done'});assert.equal(ended,1);assert.equal(t.state.speeches.length,1);
+  t.newGame();next.message({type:'result',utterances:[{text:'迟到',start_time:0,end_time:500,definite:true}]});assert.equal(t.state.speeches.length,0);
+});
+test('续接超时停止全部连接和采音，已确认内容保留',()=>{
+  const f=cloudFixture();f.sockets[0].message({type:'result',utterances:[{text:'已确认',start_time:0,end_time:500,definite:true}]});
+  timers.get(f.s.current.rollover).fn();const connecting=f.s.channels.at(-1);timers.get(connecting.timer).fn();
+  assert.equal(t.listening,false);assert.equal(t.state.speeches.length,1);assert(f.sockets.every(ws=>ws.readyState===3));assert.equal(f.closed,1);
+  delete ctx.WebSocket;delete ctx.AudioWorkletNode;
 });
 test('通用OCR从模型元数据读取字典，拒绝缺失或截断字段',()=>{
   const field=(tag,value)=>{const bytes=Buffer.from(value);return Buffer.concat([Buffer.from([tag,bytes.length]),bytes]);};

@@ -1,0 +1,2 @@
+-r requirements-asr.txt
+wsproto==1.2.0

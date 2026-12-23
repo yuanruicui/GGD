@@ -1703,19 +1703,19 @@ const CLOUD_WORKLET=`class PcmSender extends AudioWorkletProcessor {
   process(inputs){const input=inputs[0]?.[0];if(input)for(const x of input){this.sum+=x;this.count++;this.phase+=16000;if(this.phase>=sampleRate){const y=this.sum/this.count;this.samples.push(y);this.energy+=y*y;this.phase-=sampleRate;this.sum=0;this.count=0;if(this.samples.length===3200)this.emit();}}return true;}
 }registerProcessor('ggd-pcm',PcmSender);`;
 
-function applyCloudResult(s,utterances) {
+function applyCloudResult(s,utterances,channel=s) {
   if(cloudSession!==s||!wantListen||!state.meetingActive||state.meeting!==s.round)return;
   if(!Array.isArray(utterances))throw Error('云端分句格式无效');
   clearTimeout(silenceTimer);
   let pending='';
   for(const u of utterances){
     if(!u||typeof u.text!=='string'||!u.text.trim())continue;
-    if(Number.isFinite(u.start_time)&&!s.speakers.has(u.start_time))s.speakers.set(u.start_time,state.activeSpeakerId);
+    if(Number.isFinite(u.start_time)&&!channel.speakers.has(u.start_time))channel.speakers.set(u.start_time,state.activeSpeakerId);
     if(u.definite===true){
       if(!Number.isFinite(u.start_time)||!Number.isFinite(u.end_time)||u.end_time<u.start_time)throw Error('云端分句缺少有效时间戳');
       const key=u.start_time+':'+u.end_time;
-      if(s.confirmed.has(key))continue;
-      s.confirmed.add(key);commitSpeech(u.text,'mic',s.speakers.get(u.start_time)??null,{cloudFinal:true});
+      if(channel.confirmed.has(key))continue;
+      channel.confirmed.add(key);commitSpeech(u.text,'mic',channel.speakers.get(u.start_time)??null,{cloudFinal:true});
     }else pending+=u.text;
   }
   interimText=pending;scheduleTurnPause();renderRecorder();
@@ -1723,6 +1723,7 @@ function applyCloudResult(s,utterances) {
 function disposeCloud(s) {
   if(!s)return;
   clearTimeout(s.timer);s.stream?.getTracks().forEach(t=>t.stop());
+  for(const c of s.channels||[]){clearTimeout(c.timer);clearTimeout(c.rollover);c.done=true;c.socket.close();}
   if(s.processor){s.processor.port.onmessage=null;s.processor.disconnect();}
   s.input?.disconnect();s.socket?.close();
   if(s.context)Promise.resolve(s.context.close()).catch(()=>{});
@@ -1739,10 +1740,88 @@ function finishCloudRecording(after) {
   if(after)s.after=after;
   if(s.finishing)return;
   if(!s.processor||!s.ready){completeCloud(s);return;}
+  for(const c of s.channels||[]){
+    clearTimeout(c.rollover);
+    if(!c.ready){c.done=true;clearTimeout(c.timer);c.socket.close();}
+  }
   s.finishing=true;s.stream.getTracks().forEach(t=>t.stop());s.input.disconnect();
   s.processor.port.postMessage('flush');
   clearTimeout(s.timer);s.timer=setTimeout(()=>completeCloud(s,'末句校正超时；已确认记录保留，请核对最后一句'),15000);
   renderRecorder();
+}
+function drainCloudResults(s) {
+  for(const c of s.channels){
+    if(c.previous&&!c.previous.done)break;
+    c.previous=null;
+    for(const result of c.pending)applyCloudResult(s,result,c);
+    c.pending=[];c.pendingBytes=0;
+  }
+  while(s.channels.length>1&&s.channels[0].done)s.channels.shift();
+  if(s.finishing&&s.channels.every(c=>c.done))completeCloud(s);
+}
+function connectCloudChannel(s) {
+  if(cloudSession!==s||!wantListen||s.finishing)return;
+  const c={confirmed:new Set(),speakers:new Map(),pending:[],pendingBytes:0,previous:s.current,ready:false,done:false};
+  const ws=new WebSocket(s.url);c.socket=ws;s.channels.push(c);
+  const active=()=>cloudSession===s&&wantListen&&!c.done;
+  c.timer=setTimeout(()=>completeCloud(s,'连接超时，请检查云端配置和网络；未定稿部分请补录'),25000);
+  ws.onopen=()=>{if(active())ws.send(JSON.stringify({type:'start',password:s.password,hotwords:cloudHotwords()}));};
+  ws.onerror=()=>{if(active())completeCloud(s,'无法连接云端服务，请检查 HTTPS 服务地址、允许来源及后端是否启动');};
+  ws.onclose=()=>{if(active())completeCloud(s,'云端连接中断；已确认记录保留，未定稿部分请补录');};
+  ws.onmessage=e=>{
+    if(!active())return;
+    try{
+      const msg=JSON.parse(e.data);
+      if(msg.type==='error')throw Error(msg.message||'云端识别失败');
+      if(msg.type==='result'){
+        if(c.previous&&!c.previous.done){
+          c.pendingBytes+=e.data.length;
+          if(c.pendingBytes>1048576)throw Error('续接结果积压，请核对末句后重新开启');
+          c.pending.push(msg.utterances);
+        }else applyCloudResult(s,msg.utterances,c);
+        return;
+      }
+      if(msg.type==='done'){
+        c.done=true;clearTimeout(c.timer);clearTimeout(c.rollover);ws.close();
+        if(c===s.current&&!s.finishing)throw Error('云端提前结束识别，请核对末句后重新开启');
+        drainCloudResults(s);return;
+      }
+      if(msg.type!=='ready'||c.ready)return;
+      clearTimeout(c.timer);c.ready=true;
+      const previous=s.current;s.current=c;s.socket=ws;
+      if(previous){
+        clearTimeout(previous.rollover);
+        previous.socket.send(JSON.stringify({type:'stop'}));
+        previous.timer=setTimeout(()=>completeCloud(s,'续接时末句校正超时，请核对末句后重新开启'),15000);
+      }else{
+        s.ready=true;listenActive=true;setupCloudAudio(s);
+      }
+      // 提前续接；整个过程复用 iPhone 已授权的麦克风与 AudioContext。
+      if(Number.isFinite(msg.rolloverAfter)&&msg.rolloverAfter>0)
+        c.rollover=setTimeout(()=>connectCloudChannel(s),clamp(msg.rolloverAfter,30,240)*1000);
+      renderRecorder();
+    }catch(err){completeCloud(s,err.message||'云端响应处理失败');}
+  };
+}
+function setupCloudAudio(s) {
+  const active=()=>cloudSession===s&&wantListen;
+  s.input=s.context.createMediaStreamSource(s.stream);
+  const highpass=s.context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=80;
+  s.gain=s.context.createGain();s.gain.gain.value=state.settings.audioGain;
+  const limiter=s.context.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=8;
+  s.processor=new AudioWorkletNode(s.context,'ggd-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+  s.processor.port.onmessage=event=>{
+    const ws=s.current.socket;
+    if(!active()||ws.readyState!==WebSocket.OPEN)return;
+    if(event.data.flushed){ws.send(JSON.stringify({type:'stop'}));return;}
+    if(ws.bufferedAmount>64000){completeCloud(s,'网络发送积压，请改善网络后重试；未发送音频已丢弃');return;}
+    ws.send(event.data.pcm);
+    const db=20*Math.log10(Math.max(event.data.rms,1e-6));
+    $('#cloudLevel').textContent='输入音量：'+Math.round(db)+' dBFS'+(db<-45?' · 偏轻，请靠近电脑音箱':db>-3?' · 偏响，请降低增益':'');
+  };
+  s.input.connect(highpass).connect(s.gain).connect(limiter).connect(s.processor).connect(s.context.destination);
+  s.stream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{if(active()&&!s.finishing)completeCloud(s,'麦克风或共享音频已断开，请重新开启');}));
+  requestWakeLock();
 }
 async function startCloudRecognition() {
   if(window.isSecureContext===false){failAudio('云端收音需要 HTTPS 页面或本机 localhost');return;}
@@ -1752,7 +1831,7 @@ async function startCloudRecognition() {
   if(!password){failAudio('请填写后端服务访问口令；不要填写豆包 API Key');return;}
   if(!speechSupported()){failAudio('浏览器无法采集声音，请使用新版 Safari / Chrome / Edge');return;}
   if(!state.meetingActive)beginMeeting();
-  const s={round:state.meeting,confirmed:new Set(),speakers:new Map(),ready:false,finishing:false};
+  const s={round:state.meeting,url,password,channels:[],ready:false,finishing:false};
   cloudSession=s;wantListen=true;lastRecordError='';renderRecorder();
   const active=()=>cloudSession===s&&wantListen;
   try{
@@ -1769,38 +1848,7 @@ async function startCloudRecognition() {
     const moduleUrl=URL.createObjectURL(new Blob([CLOUD_WORKLET],{type:'text/javascript'}));
     try{await s.context.audioWorklet.addModule(moduleUrl);}finally{URL.revokeObjectURL(moduleUrl);}
     if(!active())return;
-    const ws=new WebSocket(url);s.socket=ws;
-    s.timer=setTimeout(()=>completeCloud(s,'连接超时，请检查服务地址、后端配置和网络'),25000);
-    ws.onopen=()=>{if(active())ws.send(JSON.stringify({type:'start',password,hotwords:cloudHotwords()}));};
-    ws.onerror=()=>completeCloud(s,'无法连接云端服务，请检查 HTTPS 服务地址、允许来源及后端是否启动');
-    ws.onclose=()=>{if(active())completeCloud(s,'云端连接中断；已确认记录保留，未定稿部分请补录');};
-    ws.onmessage=e=>{
-      if(!active())return;
-      try{
-        const msg=JSON.parse(e.data);
-        if(msg.type==='error'){completeCloud(s,msg.message||'云端识别失败');return;}
-        if(msg.type==='done'){completeCloud(s);return;}
-        if(msg.type==='result'){applyCloudResult(s,msg.utterances);return;}
-        if(msg.type!=='ready'||s.ready)return;
-        clearTimeout(s.timer);s.ready=true;listenActive=true;
-        s.input=s.context.createMediaStreamSource(stream);
-        const highpass=s.context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=80;
-        s.gain=s.context.createGain();s.gain.gain.value=state.settings.audioGain;
-        const limiter=s.context.createDynamicsCompressor();limiter.threshold.value=-12;limiter.ratio.value=8;
-        s.processor=new AudioWorkletNode(s.context,'ggd-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
-        s.processor.port.onmessage=event=>{
-          if(!active()||ws.readyState!==WebSocket.OPEN)return;
-          if(event.data.flushed){ws.send(JSON.stringify({type:'stop'}));return;}
-          if(ws.bufferedAmount>64000){completeCloud(s,'网络发送积压，请改善网络后重试；未发送音频已丢弃');return;}
-          ws.send(event.data.pcm);
-          const db=20*Math.log10(Math.max(event.data.rms,1e-6));
-          $('#cloudLevel').textContent='输入音量：'+Math.round(db)+' dBFS'+(db<-45?' · 偏轻，请靠近电脑音箱':db>-3?' · 偏响，请降低增益':'');
-        };
-        s.input.connect(highpass).connect(s.gain).connect(limiter).connect(s.processor).connect(s.context.destination);
-        stream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{if(active()&&!s.finishing)completeCloud(s,'麦克风或共享音频已断开，请重新开启');}));
-        requestWakeLock();renderRecorder();
-      }catch(err){completeCloud(s,err.message||'云端响应处理失败');}
-    };
+    connectCloudChannel(s);
   }catch(e){if(active())completeCloud(s,e.name==='NotAllowedError'?'麦克风权限被拒绝，请允许后重试':e.message||'声音采集失败');}
 }
 

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "python3 build_vercel.py",
+  "outputDirectory": "public",
+  "functions": {
+    "api/asr.py": {
+      "maxDuration": 300,
+      "includeFiles": "asr_server.py",
+      "excludeFiles": "{tests/**,.env*,.git/**,__pycache__/**}"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+.env*
+.git
+.venv
+.vercel
+public
+tests
+__pycache__
+*.pyc
+*.md
+*.swift
+*.command
+local_ocr_server.py
+Dockerfile.asr
+render.yaml

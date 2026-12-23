@@ -96,6 +96,9 @@ def origin_allowed(request, env):
     # 使用托管平台注入的公开网址，不信任客户端 Host 来扩展白名单。
     if env.get('RENDER_EXTERNAL_URL', '').startswith('https://'):
         allowed.append(env['RENDER_EXTERNAL_URL'].rstrip('/'))
+    for key in ('VERCEL_URL', 'VERCEL_PROJECT_PRODUCTION_URL'):
+        if env.get(key):
+            allowed.append('https://' + env[key].rstrip('/'))
     if allowed:
         return origin in allowed
     parsed = urlsplit(origin)
@@ -119,6 +122,12 @@ async def asr_socket(request):
         raise web.HTTPForbidden(text='网页来源未获准')
     ws = web.WebSocketResponse(max_msg_size=16384, heartbeat=20)
     await ws.prepare(request)
+    await serve_session(ws, app)
+    return ws
+
+
+async def serve_session(ws, app):
+    env = app['env']
     acquired = False
     try:
         first = await asyncio.wait_for(ws.receive(), 10)
@@ -140,10 +149,10 @@ async def asr_socket(request):
             raise ValueError('识别服务繁忙，请稍后重试')
         await app['slots'].acquire()
         acquired = True
-        await asyncio.wait_for(relay(ws, app, headers, payload), 1800)
+        await asyncio.wait_for(relay(ws, app, headers, payload), app.get('session_timeout', 1800))
     except (asyncio.TimeoutError, TimeoutError):
         if not ws.closed:
-            await ws.send_json({'type': 'error', 'message': '连接或识别超时（每次最长 30 分钟），请重新开始'})
+            await ws.send_json({'type': 'error', 'message': '连接或识别超时，请重新开始并核对末句'})
     except Exception as exc:
         if not ws.closed:
             message = str(exc) if isinstance(exc, ValueError) else '豆包连接失败，请检查后端网络、凭据和服务开通状态'
@@ -152,7 +161,6 @@ async def asr_socket(request):
         if acquired:
             app['slots'].release()
         await ws.close()
-    return ws
 
 
 async def relay(ws, app, headers, payload):
@@ -165,7 +173,7 @@ async def relay(ws, app, headers, payload):
         _, final = response_packet(ack.data)
         if final:
             raise ValueError('豆包提前结束识别请求')
-        await ws.send_json({'type': 'ready'})
+        await ws.send_json({'type': 'ready', 'rolloverAfter': app.get('rollover_after', 0)})
         stopped = asyncio.Event()
 
         async def send_audio():
