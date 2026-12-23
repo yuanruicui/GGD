@@ -1,0 +1,3943 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#090b10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>鹅鸭杀 · 会议记录官 v3 · 地图与身份</title>
+<style>
+/* ========== 基础 ========== */
+:root{
+  --bg:#090b10;
+  --surface:#0f131b;
+  --surface-2:#141a24;
+  --surface-3:#1a2130;
+  --line:rgba(255,255,255,.07);
+  --line-strong:rgba(255,255,255,.13);
+  --text:#e9eef7;
+  --text-2:#b7c0d0;
+  --muted:#7d8799;
+  --accent:#5eead4;
+  --accent-dim:rgba(94,234,212,.12);
+  --danger:#fb7185;
+  --danger-dim:rgba(251,113,133,.12);
+  --warn:#fbbf24;
+  --warn-dim:rgba(251,191,36,.12);
+  --ok:#34d399;
+  --radius:12px;
+  --radius-sm:8px;
+  --mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:14px;
+  line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
+button{cursor:pointer;background:none;border:none}
+input,select,textarea{outline:none}
+::selection{background:rgba(94,234,212,.25)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.2)}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ========== 顶栏 ========== */
+.topbar{
+  position:sticky;top:0;z-index:50;
+  display:flex;align-items:center;gap:20px;
+  padding:12px 22px;
+  background:rgba(9,11,16,.88);
+  backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.brand-mark{
+  width:36px;height:36px;border-radius:10px;
+  display:grid;place-items:center;
+  background:var(--accent-dim);
+  border:1px solid rgba(94,234,212,.28);
+  color:var(--accent);
+  font-weight:700;font-size:17px;
+  flex:none;
+}
+.brand h1{font-size:15px;font-weight:650;letter-spacing:.02em;white-space:nowrap}
+.brand p{font-size:10px;color:var(--muted);letter-spacing:.14em;white-space:nowrap}
+.match-meta{display:flex;align-items:center;gap:14px;margin-left:8px;min-width:0}
+.meta-chip{
+  display:flex;align-items:center;gap:7px;
+  font-size:12px;color:var(--text-2);
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  border-radius:999px;padding:5px 11px;
+  white-space:nowrap;
+}
+.meta-chip b{color:var(--text);font-weight:600}
+.meta-chip.live b{color:var(--accent)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none}
+.dot.on{background:var(--danger);box-shadow:0 0 0 3px rgba(251,113,133,.15);animation:pulse 1.6s infinite}
+.topbar-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+
+/* ========== 按钮 ========== */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  height:34px;padding:0 13px;
+  border-radius:var(--radius-sm);
+  border:1px solid var(--line-strong);
+  background:var(--surface-2);
+  color:var(--text-2);
+  font-size:13px;font-weight:500;
+  transition:background .16s ease,border-color .16s ease,color .16s ease,transform .16s ease;
+  white-space:nowrap;
+}
+.btn:hover{background:var(--surface-3);color:var(--text);border-color:rgba(255,255,255,.2)}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none}
+.btn.primary{
+  background:var(--accent);border-color:var(--accent);color:#062a25;font-weight:650;
+}
+.btn.primary:hover{background:#7df0dd;border-color:#7df0dd;color:#062a25}
+.btn.danger{background:var(--danger-dim);border-color:rgba(251,113,133,.35);color:var(--danger)}
+.btn.danger:hover{background:rgba(251,113,133,.2)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:var(--surface-2);border-color:var(--line);color:var(--text)}
+.btn.sm{height:28px;padding:0 9px;font-size:12px;border-radius:6px}
+.btn.block{width:100%}
+
+/* ========== 布局 ========== */
+.app{max-width:1760px;margin:0 auto;padding:16px 22px 28px}
+.layout{
+  display:grid;
+  grid-template-columns:294px minmax(0,1fr) 376px;
+  gap:14px;
+  align-items:start;
+}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.panel{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  overflow:hidden;
+}
+.panel-head{
+  display:flex;align-items:center;gap:9px;
+  padding:12px 14px;
+  border-bottom:1px solid var(--line);
+  min-height:46px;
+}
+.panel-title{font-size:12px;font-weight:650;letter-spacing:.1em;color:var(--text-2)}
+.panel-sub{font-size:11px;color:var(--muted);white-space:nowrap}
+.panel-head .spacer{margin-left:auto}
+.panel-body{padding:14px}
+
+/* ========== 玩家席位 ========== */
+.roster-tools{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:12px 12px 10px;border-bottom:1px solid var(--line)}
+.count-row{display:flex;align-items:center;gap:7px;grid-column:1/-1;margin-bottom:2px}
+.count-row label{font-size:11px;color:var(--muted);white-space:nowrap}
+.count-row select{
+  flex:1;height:30px;padding:0 8px;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:6px;
+  font-size:12px;color:var(--text-2);
+}
+.count-row .hint{font-size:10px;color:var(--muted);white-space:nowrap}
+.players-grid{
+  display:flex;flex-direction:column;
+  max-height:calc(100vh - 260px);
+  overflow:auto;
+  padding:8px;
+  gap:5px;
+}
+.player{
+  position:relative;
+  display:flex;align-items:center;gap:10px;
+  padding:9px 10px;
+  border-radius:9px;
+  border:1px solid transparent;
+  background:transparent;
+  cursor:pointer;
+  transition:background .15s ease,border-color .15s ease,opacity .15s ease;
+  min-height:52px;
+}
+.player:hover{background:var(--surface-2)}
+.player.active{
+  background:linear-gradient(90deg,rgba(94,234,212,.09),rgba(94,234,212,.02));
+  border-color:rgba(94,234,212,.28);
+}
+.player.dead{opacity:.42}
+.player.dead .p-name{text-decoration:line-through;text-decoration-color:rgba(255,255,255,.35)}
+.p-seat{
+  width:30px;height:30px;border-radius:8px;
+  display:grid;place-items:center;
+  font-family:var(--mono);font-size:12px;font-weight:600;
+  background:var(--surface-3);color:var(--player-color,#9aa4b5);
+  border:1px solid color-mix(in srgb,var(--player-color,#9aa4b5) 30%,transparent);
+  flex:none;
+}
+.player.active .p-seat{background:var(--player-color);color:#08110f;border-color:transparent}
+.p-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.p-line{display:flex;align-items:center;gap:6px;min-width:0}
+.p-name{font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.p-seatnum{font-size:10px;color:var(--muted);font-family:var(--mono);flex:none}
+.p-claim{font-size:10px;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.p-score{
+  font-family:var(--mono);font-size:11px;font-weight:600;
+  padding:1px 5px;border-radius:4px;flex:none;
+  color:var(--muted);background:var(--surface-2);
+}
+.p-score.t1{color:var(--danger);background:var(--danger-dim)}
+.p-score.t2{color:var(--warn);background:var(--warn-dim)}
+.p-score.t3{color:#93c5fd;background:rgba(147,197,253,.1)}
+.p-status{
+  width:18px;height:18px;border-radius:50%;flex:none;
+  border:1px solid var(--line-strong);background:transparent;
+  display:grid;place-items:center;
+}
+.p-status::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.player.dead .p-status::after{background:var(--muted);width:8px;height:1.5px;border-radius:1px}
+.p-status:hover{border-color:var(--danger)}
+.p-active-tag{position:absolute;right:9px;top:8px;font-size:9px;letter-spacing:.08em;color:var(--accent)}
+.player.active .p-active-tag{display:block}
+.p-active-tag{display:none}
+.rename-input{
+  width:100%;background:var(--surface-3);border:1px solid var(--accent);
+  border-radius:4px;padding:1px 5px;font-size:12px;color:var(--text);
+}
+.roster-foot{padding:9px 12px;border-top:1px solid var(--line);display:flex;gap:7px;flex-wrap:wrap}
+.roster-foot .btn{flex:1}
+.roster-note{font-size:10px;color:var(--muted);padding:0 12px 10px;line-height:1.5}
+
+/* ========== 录音区 ========== */
+.recorder{padding:14px}
+.rec-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.record-btn{
+  display:inline-flex;align-items:center;gap:9px;
+  height:42px;padding:0 18px;
+  border-radius:10px;
+  background:var(--accent-dim);
+  border:1px solid rgba(94,234,212,.35);
+  color:var(--accent);
+  font-weight:650;font-size:13.5px;
+  transition:all .18s ease;
+}
+.record-btn:hover{background:rgba(94,234,212,.18)}
+.record-btn.on{
+  background:rgba(251,113,133,.14);
+  border-color:rgba(251,113,133,.45);
+  color:#ffb3bf;
+}
+.record-btn .dot{width:8px;height:8px;background:var(--accent)}
+.record-btn.on .dot{background:var(--danger);animation:pulse 1.4s infinite}
+.rec-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.rec-line{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec-line .who{color:var(--accent);font-weight:600}
+.rec-status{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rec-status.err{color:var(--warn)}
+.rec-status.rec{color:var(--danger)}
+.rec-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.switch{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none}
+.switch input{appearance:none;width:28px;height:16px;border-radius:10px;background:var(--surface-3);border:1px solid var(--line-strong);position:relative;transition:background .16s;cursor:pointer;flex:none}
+.switch input::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--muted);transition:transform .16s,background .16s}
+.switch input:checked{background:var(--accent-dim);border-color:rgba(94,234,212,.4)}
+.switch input:checked::after{transform:translateX(12px);background:var(--accent)}
+.live-box{
+  margin-top:13px;padding:13px 14px;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  border-radius:10px;
+  min-height:82px;
+  position:relative;
+}
+.live-hint{font-size:12px;color:var(--muted);line-height:1.65}
+.live-text{font-size:15px;line-height:1.7;color:var(--text);word-break:break-word}
+.live-text .caret{display:inline-block;width:2px;height:15px;background:var(--accent);margin-left:2px;vertical-align:-2px;animation:blink 1s step-end infinite}
+.live-flag{
+  position:absolute;right:12px;top:11px;
+  font-size:9.5px;letter-spacing:.1em;color:var(--danger);
+  display:none;align-items:center;gap:5px;
+}
+.live-flag.on{display:flex}
+.manual-row{display:flex;gap:8px;margin-top:10px}
+.manual-row input{
+  flex:1;height:36px;padding:0 12px;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:8px;
+  font-size:13px;color:var(--text);
+  transition:border-color .15s;
+}
+.manual-row input:focus{border-color:rgba(94,234,212,.4)}
+.manual-row input::placeholder{color:var(--muted)}
+.rec-foot{display:flex;gap:12px;margin-top:9px;font-size:10px;color:var(--muted);flex-wrap:wrap}
+.kbd{border:1px solid var(--line-strong);border-radius:3px;padding:0 4px;font-family:var(--mono);font-size:9.5px;color:var(--text-2)}
+
+/* ========== 发言流 ========== */
+.speech-panel{display:flex;flex-direction:column;min-height:0}
+.speech-list{
+  display:flex;flex-direction:column;
+  max-height:calc(100vh - 430px);
+  overflow:auto;
+  padding:4px 0 8px;
+}
+.round-label{
+  position:sticky;top:0;z-index:2;
+  display:flex;align-items:center;gap:8px;
+  padding:8px 14px;
+  background:linear-gradient(var(--surface),rgba(15,19,27,.92));
+  backdrop-filter:blur(6px);
+  font-size:10.5px;letter-spacing:.08em;color:var(--muted);
+  border-bottom:1px solid var(--line);
+}
+.round-label b{color:var(--text-2);font-weight:600}
+.round-label .line{flex:1;height:1px;background:var(--line)}
+.speech{
+  position:relative;
+  display:flex;gap:10px;
+  padding:10px 14px 10px 11px;
+  border-left:2px solid var(--player-color,transparent);
+  animation:speechIn .18s ease both;
+}
+.speech:hover{background:rgba(255,255,255,.02)}
+.speech.pending{background:rgba(251,191,36,.04)}
+.speech.conflict{background:rgba(251,113,133,.035)}
+.s-body{flex:1;min-width:0}
+.s-meta{display:flex;align-items:center;gap:7px;min-width:0}
+.s-who{font-size:12.5px;font-weight:650;color:var(--player-color,var(--text))}
+.s-seat{font-size:10px;color:var(--muted);font-family:var(--mono)}
+.s-time{font-size:10px;color:var(--muted);font-family:var(--mono)}
+.s-tools{margin-left:auto;display:flex;align-items:center;gap:5px;opacity:0;transition:opacity .12s}
+.speech:hover .s-tools,.speech.pending .s-tools{opacity:1}
+.mini-select{
+  height:23px;max-width:110px;padding:0 4px;
+  background:var(--surface-3);border:1px solid var(--line-strong);
+  border-radius:4px;font-size:10.5px;color:var(--text-2);
+}
+.icon-btn{
+  width:22px;height:22px;border-radius:4px;
+  display:grid;place-items:center;
+  color:var(--muted);font-size:11px;
+  border:1px solid transparent;
+}
+.icon-btn:hover{background:var(--surface-3);color:var(--text);border-color:var(--line)}
+.icon-btn.del:hover{color:var(--danger)}
+.s-text{font-size:13px;line-height:1.65;color:var(--text-2);margin-top:3px;word-break:break-word}
+.s-text mark{
+  background:none;color:var(--accent);
+  border-bottom:1px dotted rgba(94,234,212,.45);
+  cursor:pointer;padding-bottom:1px;
+}
+.s-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.tag{
+  font-size:9.5px;padding:1px 6px;border-radius:3px;
+  background:var(--surface-3);color:var(--muted);
+  white-space:nowrap;
+}
+.tag.role{color:#93c5fd;background:rgba(147,197,253,.09)}
+.tag.kill,.tag.vent{color:#fda4af;background:var(--danger-dim)}
+.tag.accuse{color:#fcd34d;background:var(--warn-dim)}
+.tag.together,.tag.selfLoc,.tag.sawAt{color:#7dd3fc;background:rgba(125,211,252,.08)}
+.tag.denyTogether{color:#fca5a5;background:rgba(252,165,165,.08)}
+.tag.body,.tag.alone,.tag.defend{color:#a7b3c6}
+.tag.warn{color:var(--danger);background:var(--danger-dim)}
+.s-assign{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:10.5px;color:var(--warn)}
+.empty{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  padding:38px 20px;text-align:center;color:var(--muted);
+}
+.empty b{color:var(--text-2);font-size:13px;font-weight:550}
+.empty span{font-size:11px;line-height:1.6;max-width:300px}
+
+/* ========== 研判 ========== */
+.sus-list{display:flex;flex-direction:column;padding:6px}
+.sus-row{
+  display:flex;align-items:center;gap:10px;
+  padding:8px 9px;border-radius:8px;cursor:pointer;
+  transition:background .13s;
+  border:1px solid transparent;
+}
+.sus-row:hover{background:var(--surface-2)}
+.sus-row.focus{border-color:rgba(94,234,212,.22);background:var(--surface-2)}
+.sus-rank{
+  width:18px;text-align:center;font-family:var(--mono);font-size:11px;
+  color:var(--muted);flex:none;
+}
+.sus-main{flex:1;min-width:0}
+.sus-top{display:flex;align-items:center;gap:6px}
+.sus-name{font-size:12.5px;font-weight:600;color:var(--text);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sus-name .seat{font-size:8px;letter-spacing:.04em}
+.sus-score{margin-left:auto;font-family:var(--mono);font-size:12px;font-weight:700;color:var(--muted)}
+.sus-score.t1{color:var(--danger)}
+.sus-score.t2{color:var(--warn)}
+.sus-score.t3{color:#93c5fd}
+.sus-bar{height:3px;border-radius:2px;background:var(--surface-3);margin:4px 0 3px;overflow:hidden}
+.sus-bar i{display:block;height:100%;border-radius:2px;background:var(--muted);transition:width .3s ease}
+.sus-bar i.t1{background:var(--danger)}
+.sus-bar i.t2{background:var(--warn)}
+.sus-bar i.t3{background:#93c5fd}
+.sus-reason{font-size:10px;color:var(--muted);line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sus-dead{padding:7px 12px 10px;font-size:10px;color:var(--muted);border-top:1px solid var(--line);margin-top:4px}
+.sus-dead b{color:var(--text-2);font-weight:500}
+.analysis-empty{padding:24px 16px;text-align:center;font-size:11.5px;color:var(--muted);line-height:1.7}
+
+.evidence-toolbar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.evidence-filter{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:10.5px;color:var(--accent);
+  background:var(--accent-dim);border:1px solid rgba(94,234,212,.25);
+  border-radius:999px;padding:2px 8px;
+}
+.evidence-filter button{color:var(--accent);font-size:11px;line-height:1}
+.evidence-list{
+  max-height:330px;overflow:auto;
+  padding:7px;display:flex;flex-direction:column;gap:6px;
+}
+.ev{
+  padding:9px 10px;border-radius:8px;
+  background:var(--surface-2);
+  border-left:2px solid var(--muted);
+}
+.ev.high{border-left-color:var(--danger)}
+.ev.medium{border-left-color:var(--warn)}
+.ev.low{border-left-color:#93c5fd}
+.ev-head{display:flex;align-items:flex-start;gap:6px}
+.ev-title{font-size:11.5px;font-weight:600;color:var(--text);line-height:1.45}
+.ev-sev{
+  margin-left:auto;flex:none;font-size:9px;padding:1px 5px;border-radius:3px;
+  color:var(--muted);background:var(--surface-3);
+}
+.ev.high .ev-sev{color:var(--danger);background:var(--danger-dim)}
+.ev.medium .ev-sev{color:var(--warn);background:var(--warn-dim)}
+.ev.low .ev-sev{color:#93c5fd;background:rgba(147,197,253,.1)}
+.ev-detail{font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.55}
+.ev-quotes{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.ev-quote{
+  text-align:left;font-size:10.5px;line-height:1.5;color:var(--text-2);
+  padding:5px 7px;border-radius:5px;
+  background:rgba(0,0,0,.18);
+  border:1px solid transparent;
+  transition:border-color .13s,background .13s;
+  display:flex;gap:6px;
+}
+.ev-quote:hover{border-color:var(--line-strong);background:rgba(0,0,0,.28)}
+.ev-quote .q-who{color:var(--accent);flex:none;font-weight:600}
+.ev-quote .q-text{min-width:0}
+.ev-quote .q-round{color:var(--muted);flex:none;font-size:9px;margin-left:auto;align-self:center;white-space:nowrap}
+
+.brief{padding:12px 13px 14px}
+.brief-vote{
+  padding:11px 12px;border-radius:9px;
+  background:linear-gradient(135deg,rgba(251,113,133,.1),rgba(251,113,133,.03));
+  border:1px solid rgba(251,113,133,.22);
+  margin-bottom:10px;
+}
+.brief-vote.clear{background:linear-gradient(135deg,rgba(52,211,153,.08),transparent);border-color:rgba(52,211,153,.2)}
+.brief-vote.idle{background:var(--surface-2);border-color:var(--line)}
+.brief-vote .bv-label{font-size:9.5px;letter-spacing:.13em;color:var(--muted);margin-bottom:4px}
+.brief-vote .bv-main{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.brief-vote .bv-name{font-size:20px;font-weight:700;color:var(--danger);line-height:1.2}
+.brief-vote.clear .bv-name{color:var(--ok)}
+.brief-vote.idle .bv-name{font-size:14px;color:var(--text-2);font-weight:600}
+.brief-vote .bv-score{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.brief-vote .bv-detail{font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.55}
+.brief-line{
+  display:flex;gap:8px;font-size:10.5px;line-height:1.6;
+  padding:3px 0;color:var(--muted);
+}
+.brief-line .bl-k{color:var(--text-2);flex:none;width:52px}
+.brief-line .bl-v{flex:1;min-width:0;color:var(--muted)}
+.brief-line .bl-v b{color:var(--text);font-weight:550}
+.brief-sep{height:1px;background:var(--line);margin:8px 0}
+.brief-copy{margin-top:10px}
+
+/* ========== 模态框 ========== */
+.modal{
+  position:fixed;inset:0;z-index:200;
+  display:none;align-items:center;justify-content:center;
+  padding:20px;
+  background:rgba(0,0,0,.66);
+  backdrop-filter:blur(4px);
+}
+.modal.open{display:flex;animation:fadeIn .15s ease}
+.modal-box{
+  width:100%;max-width:560px;max-height:88vh;
+  background:var(--surface);
+  border:1px solid var(--line-strong);
+  border-radius:14px;
+  display:flex;flex-direction:column;
+  overflow:hidden;
+  animation:modalIn .18s ease;
+}
+.modal-box.wide{max-width:860px}
+.modal-head{
+  display:flex;align-items:center;gap:10px;
+  padding:14px 16px;border-bottom:1px solid var(--line);
+}
+.modal-head h3{font-size:14px;font-weight:650}
+.modal-head .modal-sub{font-size:10.5px;color:var(--muted);margin-top:1px}
+.modal-close{margin-left:auto}
+.modal-body{padding:16px;overflow:auto}
+.modal-foot{
+  display:flex;justify-content:flex-end;gap:8px;
+  padding:12px 16px;border-top:1px solid var(--line);
+}
+.field{margin-bottom:13px}
+.field label{display:block;font-size:11px;color:var(--muted);margin-bottom:5px}
+.field textarea,.field input[type=text],.field input[type=number],.field select{
+  width:100%;
+  background:var(--surface-2);
+  border:1px solid var(--line-strong);
+  border-radius:7px;
+  padding:9px 11px;
+  color:var(--text);
+  font-size:13px;
+}
+.field textarea{min-height:150px;resize:vertical;line-height:1.65;font-family:var(--mono);font-size:12px}
+.field textarea:focus,.field input:focus,.field select:focus{border-color:rgba(94,234,212,.45)}
+.field .tip{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.5}
+.field-row{display:flex;gap:10px}
+.field-row .field{flex:1}
+.ocr-preview{display:flex;flex-direction:column;gap:6px}
+.ocr-row{display:flex;align-items:center;gap:8px}
+.ocr-row span{width:34px;font-size:10px;color:var(--muted);font-family:var(--mono)}
+.ocr-row input{flex:1;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px}
+#ocrCanvas{width:100%;max-height:320px;background:#05070b;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+
+/* ========== 历史 ========== */
+.history-list{display:flex;flex-direction:column;gap:8px}
+.history-item{
+  padding:12px;border-radius:9px;
+  background:var(--surface-2);border:1px solid var(--line);
+}
+.hi-head{display:flex;align-items:center;gap:9px}
+.hi-date{font-size:12px;font-weight:600}
+.hi-meta{font-size:10px;color:var(--muted);margin-left:auto;font-family:var(--mono)}
+.hi-sus{font-size:10.5px;color:var(--muted);margin-top:6px;line-height:1.6}
+.hi-sus b{color:var(--text-2);font-weight:550}
+.hi-actions{display:flex;gap:6px;margin-top:8px}
+.empty-history{padding:30px 16px;text-align:center;color:var(--muted);font-size:11.5px;line-height:1.7}
+
+/* ========== Toast ========== */
+.toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:300;display:flex;flex-direction:column;gap:7px;align-items:center;pointer-events:none}
+.toast{
+  pointer-events:none;
+  display:flex;align-items:center;gap:8px;
+  padding:9px 14px;border-radius:8px;
+  background:#1b2230;border:1px solid var(--line-strong);
+  color:var(--text);font-size:12px;
+  box-shadow:0 12px 32px rgba(0,0,0,.5);
+  animation:toastIn .22s ease both;
+  max-width:min(90vw,480px);
+}
+.toast::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none}
+.toast.warn::before{background:var(--warn)}
+.toast.err::before{background:var(--danger)}
+.toast.out{animation:toastOut .2s ease forwards}
+
+.footer{
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:16px 4px 0;font-size:10px;color:var(--muted);
+}
+.footer .spacer{margin-left:auto}
+
+/* ========== 动效 ========== */
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+@keyframes speechIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes modalIn{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}
+@keyframes toastIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateY(4px)}}
+
+/* ========== 双端 / 移动端 ========== */
+.mobile-only{display:none}
+.mobile-tabs{display:none}
+.rec-mobile-nav{display:none}
+.speaker-strip{display:none}
+.scene-hint{display:none;margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line);font-size:10.5px;line-height:1.6;color:var(--muted)}
+.scene-hint b{color:var(--accent);font-weight:600}
+.scene-hint.warn{border-color:rgba(251,191,36,.28);background:rgba(251,191,36,.055)}
+.scene-card{
+  display:flex;width:100%;text-align:left;gap:10px;
+  padding:12px;margin-bottom:8px;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:9px;
+  color:var(--text-2);transition:border-color .14s,background .14s;cursor:pointer;
+}
+.scene-card:focus-visible{outline:2px solid rgba(94,234,212,.5);outline-offset:1px}
+.scene-card:hover{border-color:var(--line-strong)}
+.scene-card.active{border-color:rgba(94,234,212,.45);background:var(--accent-dim)}
+.scene-card h4{font-size:12.5px;color:var(--text);margin-bottom:3px;font-weight:600}
+.scene-card p{font-size:10.5px;color:var(--muted);line-height:1.6}
+.scene-card .scene-radio{width:16px;height:16px;border-radius:50%;border:1px solid var(--line-strong);flex:none;margin-top:2px}
+.scene-card.active .scene-radio{border:4px solid var(--accent);background:var(--surface)}
+.more-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.more-grid .btn{height:44px;justify-content:flex-start;padding:0 12px}
+.help-list{display:flex;flex-direction:column;gap:11px;font-size:12px;line-height:1.7;color:var(--text-2)}
+.help-list b{color:var(--text)}
+.help-list .help-k{font-size:10px;letter-spacing:.1em;color:var(--accent);margin-bottom:2px}
+.help-list .help-warn{color:var(--warn)}
+.modal-foot{flex-wrap:wrap}
+.speaker-chip{
+  flex:none;height:38px;display:inline-flex;align-items:center;gap:6px;
+  padding:0 12px;border-radius:999px;
+  border:1px solid var(--line);background:var(--surface-2);
+  color:var(--text-2);font-size:12px;max-width:150px;
+}
+.speaker-chip b{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.speaker-chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.speaker-chip.active{background:var(--accent-dim);border-color:rgba(94,234,212,.4);color:var(--accent)}
+.speaker-chip.active b{color:var(--accent)}
+.speaker-chip.dead{opacity:.35;text-decoration:line-through}
+
+/* ========== 响应式 ========== */
+@media (max-width:1440px){
+  .layout{grid-template-columns:268px minmax(0,1fr) 340px}
+  .app{padding:14px 16px 24px}
+}
+@media (max-width:1240px){
+  .layout{grid-template-columns:252px minmax(0,1fr)}
+  .col-analysis{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  .col-analysis .brief-panel{grid-column:1/-1}
+  .speech-list{max-height:calc(100vh - 430px)}
+  .players-grid{max-height:calc(100vh - 260px)}
+}
+@media (max-width:860px), (pointer:coarse) and (max-width:1100px){
+  .desktop-only{display:none!important}
+  .mobile-only{display:inline-flex}
+  body{font-size:15px}
+  .topbar{flex-wrap:wrap;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+  .brand-mark{width:32px;height:32px;font-size:15px}
+  .brand h1{font-size:14px}
+  .brand p{display:none}
+  .match-meta{order:2;width:100%;margin-left:0;gap:6px;overflow:auto;padding-bottom:2px}
+  .meta-chip{font-size:11px;padding:4px 9px}
+  .topbar-actions{order:1;margin-left:auto;gap:6px;flex-wrap:nowrap}
+  .topbar-actions .btn{height:36px;padding:0 11px;font-size:12.5px}
+  .app{padding:10px 10px calc(84px + env(safe-area-inset-bottom))}
+  .layout{display:block}
+  .col-players,.col-live,.col-analysis{display:none}
+  body[data-tab="live"] .col-live{display:flex}
+  body[data-tab="players"] .col-players{display:flex}
+  body[data-tab="analysis"] .col-analysis{display:flex;grid-template-columns:1fr;gap:12px}
+  .players-grid{
+    display:grid;grid-template-columns:1fr 1fr;gap:7px;
+    max-height:none;overflow:visible;padding:8px;
+  }
+  .player{min-width:0;flex:none;min-height:58px;padding:10px}
+  .p-name{font-size:14px}
+  .p-claim{max-width:96px}
+  .roster-tools{grid-template-columns:1fr 1fr}
+  .rec-head{gap:9px}
+  .record-btn{width:100%;height:48px;justify-content:center;font-size:14px}
+  .rec-info{order:3;flex:1 0 100%}
+  .rec-actions{order:4;width:100%;justify-content:space-between;gap:8px}
+  .rec-mobile-nav{display:flex;gap:6px;margin-top:8px}
+  .rec-mobile-nav .btn{flex:1;height:38px}
+  .speaker-strip{display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px;scrollbar-width:none}
+  .speaker-strip::-webkit-scrollbar{display:none}
+  .live-box{min-height:96px}
+  .live-text{font-size:16px}
+  .manual-row input{font-size:16px;height:42px}
+  .manual-row .btn{height:42px}
+  .speech-list{max-height:none}
+  .s-text{font-size:14.5px}
+  .s-tools{opacity:1}
+  .mini-select{height:30px;font-size:12px;max-width:130px}
+  .icon-btn{width:28px;height:28px}
+  .sus-list{padding:4px}
+  .sus-row{padding:10px 8px}
+  .sus-name{font-size:14px;max-width:150px}
+  .evidence-list{max-height:none}
+  .rec-foot{display:none}
+  .footer{display:none}
+  .mobile-tabs{
+    display:grid;grid-template-columns:repeat(3,1fr);gap:6px;
+    position:fixed;left:0;right:0;bottom:0;z-index:120;
+    background:rgba(11,14,20,.96);backdrop-filter:blur(12px);
+    border-top:1px solid var(--line-strong);
+    padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+  }
+  .mobile-tabs button{
+    height:44px;border-radius:9px;
+    display:flex;align-items:center;justify-content:center;gap:5px;
+    color:var(--muted);font-size:12px;
+  }
+  .mobile-tabs button.active{background:var(--accent-dim);color:var(--accent);font-weight:600}
+  .mobile-tabs .tab-count{
+    font-family:var(--mono);font-size:10px;padding:1px 5px;border-radius:99px;
+    background:var(--surface-3);color:var(--text-2);
+  }
+  .mobile-tabs button.active .tab-count{background:rgba(94,234,212,.18);color:var(--accent)}
+  .modal{align-items:flex-end;padding:0}
+  .modal.open .modal-box{animation:sheetIn .22s ease}
+  .modal-box{max-width:none;width:100%;max-height:92dvh;border-radius:16px 16px 0 0}
+  .modal-body{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+  .modal-foot{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+  .field textarea,.field input[type=text],.field input[type=number],.field select{font-size:16px}
+  .ocr-preview input{font-size:16px}
+  .scene-hint{display:block;font-size:11px}
+}
+@keyframes sheetIn{from{transform:translateY(18px);opacity:.55}to{transform:none;opacity:1}}
+/* 地图是口述地点示意板；节点顺序不代表实际距离或连通。 */
+.intel-controls{display:flex;gap:8px;flex-wrap:wrap;padding:12px 14px}
+.intel-controls label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:11px;flex:1;min-width:100px}
+.intel-controls select,.intel-controls input,.role-note-input{width:100%;min-width:0;padding:8px;background:var(--surface-2);border:1px solid var(--line-strong);border-radius:7px;color:var(--text);font-size:13px}
+.map-panel{margin-top:14px}
+.map-note{padding:0 14px 12px;color:var(--muted);font-size:11px;line-height:1.7}
+.map-board{display:block;overflow:auto;max-height:620px;margin:0 10px 12px;border:1px solid var(--line-strong);border-radius:8px;background:#0a111a;overscroll-behavior:contain}
+.floorplan{display:block;height:auto;max-width:none;background:radial-gradient(ellipse at center,#172638,#0a111a 75%)}
+.floor-room{fill:#253746;stroke:#647889;stroke-width:2;stroke-linejoin:round}
+.floor-room:nth-child(3n){fill:#273e3d}.floor-room:nth-child(3n + 1){fill:#3b3545}
+.floor-room.occupied{fill:#254c49;stroke:#5eead4}
+.floor-label{fill:#d0d9df;font-size:17px;font-weight:550;text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:#16212b;stroke-width:3px;stroke-linejoin:round}
+.floor-pin{cursor:pointer;outline:none}.floor-pin circle{fill:#123d34;stroke:#5eead4;stroke-width:2.5}
+.floor-pin.witness circle{fill:#45371c;stroke:#fbbf24;stroke-dasharray:4 3}
+.floor-pin:focus circle,.floor-pin:hover circle{stroke:#fff;stroke-width:4}
+.floor-pin text{fill:#fff;text-anchor:middle;font:600 12px var(--mono);pointer-events:none}
+.floor-route{stroke:#5eead4;stroke-width:3;fill:none;stroke-dasharray:8 5;opacity:.8}
+.map-toolbar,.map-replay{display:flex;align-items:center;gap:7px;padding:0 14px 12px;flex-wrap:wrap}
+.map-replay input{flex:1;min-width:70px;accent-color:var(--accent)}.map-replay output{font-size:11px;color:var(--muted);width:100%}
+.map-unplaced{padding:0 14px}.map-unplaced:empty{display:none}.map-unplaced h3{font-size:12px;color:var(--warn);margin-bottom:6px}
+.map-note a{color:var(--text-2)}
+.map-room{min-height:86px;border:1px solid var(--line-strong);border-radius:9px;padding:10px;background:var(--surface-2)}
+.map-room h3{font-size:12px;font-weight:600;margin-bottom:7px}.map-room.occupied{border-color:rgba(94,234,212,.45)}
+.map-pin{display:inline-flex;align-items:center;gap:5px;margin:2px;padding:4px 7px;border-radius:5px;font-size:11px;background:var(--accent-dim);color:var(--accent);border:1px solid transparent;max-width:100%;overflow-wrap:anywhere;text-align:left}
+.map-pin.witness{background:var(--warn-dim);color:var(--warn);border-style:dashed;border-color:rgba(251,191,36,.4)}
+.track-list,.role-board{padding:0 14px 14px;display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto}
+.track-event,.role-record{border-bottom:1px solid var(--line);padding:8px 0;font-size:12px;color:var(--text-2);overflow-wrap:anywhere}
+.track-event button,.role-record button{text-align:left;color:var(--accent);line-height:1.7}
+.role-record.conflicted{border-left:3px solid var(--danger);padding-left:9px}.role-record small{display:block;color:var(--muted);margin-top:4px}
+.role-marker{font-size:10px;padding:5px;color:var(--accent);border:1px solid var(--line);border-radius:5px;flex:none}
+.route-summary{padding:0 14px 12px;color:var(--accent);font-size:12px;overflow-wrap:anywhere}
+.map-panel details{border-top:1px solid var(--line);padding-top:8px}.map-panel summary{cursor:pointer;padding:6px 14px;color:var(--text-2);font-size:12px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:860px),(pointer:coarse) and (max-width:1100px){
+ .mobile-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+ body[data-tab="live"] #mapPanel{display:none}
+ body[data-tab="map"] .col-live{display:flex}
+ body[data-tab="map"] .col-live>.panel:not(#mapPanel){display:none}
+ body[data-tab="map"] #mapPanel{margin-top:0}
+ .map-board{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .intel-controls select,.intel-controls input,.role-note-input{font-size:16px;min-height:44px}
+ .map-pin{min-height:36px}.role-marker{min-width:40px;min-height:36px}.map-panel .panel-head{flex-wrap:wrap}
+ .intel-controls label{min-width:120px}.role-board,.track-list{max-height:none}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body data-tab="live">
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">鹅</div>
+    <div>
+      <h1>会议记录官</h1>
+      <p>GOOSE GOOSE DUCK · 自动转写与说谎研判</p>
+    </div>
+  </div>
+  <div class="match-meta">
+    <span class="meta-chip live"><span class="dot" id="headerDot"></span><b id="meetingBadge">第 1 轮</b></span>
+    <span class="meta-chip" id="matchMeta">8 人局 · 存活 8</span>
+    <span class="meta-chip" id="timerChip">00:00</span>
+  </div>
+  <div class="topbar-actions">
+    <button class="btn primary" id="startMeetingBtn">开始本轮</button>
+    <button class="btn" id="endMeetingBtn" disabled>结束本轮</button>
+    <button class="btn ghost desktop-only" id="sceneBtn">场景</button>
+    <button class="btn ghost desktop-only" id="historyBtn">对局记录</button>
+    <button class="btn ghost desktop-only" id="newGameBtn">新一局</button>
+    <button class="btn ghost mobile-only" id="moreBtn">更多</button>
+  </div>
+</header>
+
+<div class="app">
+  <div class="layout">
+    <!-- 左：玩家 -->
+    <aside class="col col-players">
+      <div class="panel roster-panel">
+        <div class="panel-head">
+          <span class="panel-title">玩家席位</span>
+          <span class="panel-sub" id="aliveBadge">8 存活</span>
+          <span class="spacer"></span>
+          <span class="panel-sub">双击改名</span>
+        </div>
+        <div class="roster-tools">
+          <div class="count-row">
+            <label for="playerCount">人数</label>
+            <select id="playerCount"></select>
+            <span class="hint">调整会重开</span>
+          </div>
+          <button class="btn sm" id="rosterBtn">粘贴名单</button>
+          <button class="btn sm" id="ocrBtn">截图识名</button>
+        </div>
+        <div class="players-grid" id="playersGrid"></div>
+        <div class="roster-foot">
+          <button class="btn sm ghost" id="prevSpeakerBtn">上一位</button>
+          <button class="btn sm ghost" id="nextSpeakerBtn">下一位</button>
+        </div>
+        <div class="roster-note">点击席位＝设为当前发言人；右侧圆点切换存活。名字留空时用座位号。</div>
+      </div>
+      <div class="panel"><div class="panel-head"><span class="panel-title">职业声明档案</span><span class="panel-sub">自报 ≠ 已证实</span></div><div id="roleBoard" class="role-board"></div></div>
+    </aside>
+
+    <!-- 中：记录 -->
+    <section class="col col-live">
+      <div class="panel recorder">
+        <div class="rec-head">
+          <button class="record-btn" id="micBtn">
+            <span class="dot"></span><span id="micLabel">开始自动记录</span>
+          </button>
+          <div class="rec-info">
+            <div class="rec-line">当前发言人 <span class="who" id="activeSpeakerName">未选择</span></div>
+            <div class="rec-status" id="recStatus">待机 · 点击开始后自动转写</div>
+          </div>
+          <div class="rec-actions">
+            <label class="switch"><input type="checkbox" id="autoAdvance" checked><span>过麦切人</span></label>
+            <label class="switch"><input type="checkbox" id="autoRoundCmd"><span>开轮口令</span></label>
+            <button class="btn sm ghost" id="undoBtn">撤回</button>
+            <button class="btn sm ghost" id="demoBtn">演示一局</button>
+            <button class="btn sm ghost mobile-only" id="sceneBtnMobile">场景</button>
+          </div>
+        </div>
+        <div class="rec-mobile-nav">
+          <button class="btn sm" id="mobilePrevBtn">‹ 上一位</button>
+          <button class="btn sm" id="mobileNextBtn">下一位 ›</button>
+        </div>
+        <div class="speaker-strip" id="speakerStrip"></div>
+        <details style="margin:10px 0"><summary id="turnSummary">本轮发言顺序</summary>
+          <label for="turnInput">按实际发言顺序填固定座位号。只填首位则从该席顺排；乱序请填所有存活席位。</label>
+          <div class="manual-row"><input id="turnInput" placeholder="例：5，2，7，1，3，4，6，8"><button class="btn" id="turnApply">从首位开始</button></div>
+          <small>临时换人可点席位，或说「我是5号」。已记发言不变。</small>
+        </details>
+        <div class="live-box">
+          <div class="live-flag" id="liveFlag"><span class="dot on"></span>转写中</div>
+          <div class="live-hint" id="liveHint">点击「开始自动记录」，大家发言会自动转写并按座位轮换归属；也可以直接点左侧席位手动指定发言人。</div>
+          <div class="live-text" id="liveText"></div>
+        </div>
+        <div class="scene-hint" id="sceneHint"></div>
+        <div class="intel-controls" style="padding:8px 0">
+          <label>转写停顿切人<select id="silenceSec"><option value="0">关闭（推荐用「过麦」）</option><option value="4">4 秒</option><option value="6">6 秒</option><option value="8">8 秒</option></select></label>
+          <span class="panel-sub" style="white-space:normal;flex:2">同一人可连续说多句；句尾说「过麦」才换人。停顿依据转写结果，非声纹识别。</span>
+        </div>
+        <div class="manual-row">
+          <input id="manualInput" autocomplete="off" placeholder="手动补录：输入发言，回车记到当前发言人">
+          <button class="btn" id="importBtn">整段粘贴</button>
+        </div>
+        <div class="rec-foot">
+          <span><span class="kbd">Space</span> 录音</span>
+          <span><span class="kbd">1-9</span> 切发言人</span>
+          <span><span class="kbd">← →</span> 上/下一位</span>
+          <span id="asrHint"></span>
+        </div>
+      </div>
+
+      <div class="panel speech-panel">
+        <div class="panel-head">
+          <span class="panel-title">发言流</span>
+          <span class="panel-sub" id="speechCount">0 条</span>
+          <span class="spacer"></span>
+          <span class="panel-sub">悬停可改归属 / 删除</span>
+        </div>
+        <div class="speech-list" id="speechList"></div>
+      </div>
+      <div class="panel map-panel" id="mapPanel">
+        <div class="panel-head"><span class="panel-title">地图 · 口述位置追踪</span><span class="spacer"></span><span class="panel-sub" id="mapSummary"></span></div>
+        <div class="intel-controls">
+          <label>国际服地图<select id="mapSelect"></select></label>
+          <label>会议轮次<select id="mapRound"></select></label>
+          <label>追踪玩家<select id="mapPlayer"></select></label>
+          <label>信息来源<select id="mapSource"><option value="all">自报 + 目击</option><option value="selfLoc">仅本人自报</option><option value="sawAt">仅他人目击</option></select></label>
+        </div>
+        <p class="map-note">按游戏截图重绘的房间平面图。绿色为自报，黄色虚线为目击；点击座位标记查看原话。连线仅表示口述先后，不代表实际通路或实时坐标。</p>
+        <div class="map-toolbar"><button class="btn sm" id="mapZoomOut" aria-label="缩小地图">−</button><button class="btn sm" id="mapZoomIn" aria-label="放大地图">＋</button><button class="btn sm" id="mapFit">适应窗口</button><button class="btn sm" id="mapReset">复位</button><span class="panel-sub">放大后可横向滚动</span></div>
+        <div id="mapBoard" class="map-board"></div>
+        <p class="map-note" id="mapAttribution"></p>
+        <div id="mapRoomDetails" class="map-unplaced" aria-live="polite"></div>
+        <div class="map-replay"><button class="btn sm" id="mapPrev" aria-label="上一条位置">‹</button><input id="mapReplay" type="range" min="0" max="0" value="0" aria-label="位置记录回放进度"><button class="btn sm" id="mapNext" aria-label="下一条位置">›</button><button class="btn sm" id="mapLive">最新</button><output id="mapReplayLabel" aria-live="polite"></output></div>
+        <div id="mapUnplaced" class="map-unplaced"></div>
+        <div id="mapRoute" class="route-summary"></div>
+        <div id="mapTimeline" class="track-list"></div>
+        <details><summary>补充当前地图地点 / 别名</summary><div class="intel-controls"><label>标准地点=别名（每行一条）<textarea id="locationInput" rows="4" class="role-note-input" placeholder="餐厅=食堂,Cafeteria&#10;厨房=Kitchen"></textarea></label><button class="btn" id="saveLocationsBtn">保存地点</button></div><p class="map-note">资料未覆盖的地图可按游戏内名称补充。未知地点会以“未校对”显示，不会丢掉发言。</p></details>
+      </div>
+    </section>
+
+    <!-- 右：研判 -->
+    <aside class="col col-analysis">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">说谎嫌疑榜</span>
+          <span class="panel-sub">自动</span>
+          <span class="spacer"></span>
+          <span class="panel-sub" id="susUpdated"></span>
+        </div>
+        <div id="suspicionList"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">自动发现的矛盾</span>
+          <span class="panel-sub" id="evCount">0</span>
+        </div>
+        <div id="evidenceToolbar"></div>
+        <div class="evidence-list" id="evidenceList"></div>
+      </div>
+      <div class="panel brief-panel">
+        <div class="panel-head">
+          <span class="panel-title">本轮速报</span>
+          <span class="panel-sub" id="briefMeta"></span>
+          <span class="spacer"></span>
+          <button class="btn sm ghost" id="copyMdBtn">复制 MD</button>
+          <button class="btn sm ghost" id="copyBtn">复制</button>
+        </div>
+        <div class="brief" id="briefContent"></div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="footer">
+    <span>对局存于浏览器 · 语音识别可能使用浏览器云服务</span>
+    <span class="spacer"></span>
+    <span>语音识别建议 Chrome / Edge</span>
+  </footer>
+</div>
+
+<nav class="mobile-tabs" id="mobileTabs">
+  <button type="button" data-tab="live" class="active">记录</button>
+  <button type="button" data-tab="map">地图</button>
+  <button type="button" data-tab="players">玩家 <b class="tab-count" id="tabAlive">8</b></button>
+  <button type="button" data-tab="analysis">研判 <b class="tab-count" id="tabEv">0</b></button>
+</nav>
+
+<!-- 粘贴名单 -->
+<div class="modal" id="rosterModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div>
+        <h3>粘贴玩家名单</h3>
+        <div class="modal-sub">按行填写，顺序对应 1 号位开始</div>
+      </div>
+      <button class="btn sm ghost modal-close" data-close="rosterModal">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>每行一个名字，可带座位号</label>
+        <textarea id="rosterInput" placeholder="1 阿明&#10;2 小七&#10;3 老王&#10;阿凯&#10;糖糖"></textarea>
+        <div class="tip">支持「1 阿明」「1号 阿明」「阿明」三种写法；空行会跳过。</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" data-close="rosterModal">取消</button>
+      <button class="btn primary" id="applyRosterBtn">应用名单</button>
+    </div>
+  </div>
+</div>
+
+<!-- 整段导入 -->
+<div class="modal" id="importModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div>
+        <h3>整段粘贴发言</h3>
+        <div class="modal-sub">适合补录、或从聊天记录复制</div>
+      </div>
+      <button class="btn sm ghost modal-close" data-close="importModal">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>每行一条，以「3号：」或「阿明：」开头</label>
+        <textarea id="importInput" placeholder="3号：我在餐厅做任务&#10;阿明：我看到老王从管道里出来&#10;没有前缀的内容会进入待归属"></textarea>
+        <div class="tip">导入记录归到当前第 <b id="importMeetingNo">1</b> 轮，不会触发轮麦切换。</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" data-close="importModal">取消</button>
+      <button class="btn primary" id="applyImportBtn">导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- 截图识名 -->
+<div class="modal" id="ocrModal">
+  <div class="modal-box wide">
+    <div class="modal-head">
+      <div>
+        <h3>截图识别玩家名</h3>
+        <div class="modal-sub">上传房间截图，按网格提取中文昵称</div>
+      </div>
+      <button class="btn sm ghost modal-close" data-close="ocrModal">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-row">
+        <div class="field">
+          <label>截图</label>
+          <input type="file" id="ocrFile" accept="image/*" style="width:100%;font-size:12px;color:var(--muted)">
+          <canvas id="ocrCanvas"></canvas>
+        </div>
+        <div class="field" style="max-width:220px">
+          <label>网格</label>
+          <div style="display:flex;gap:8px">
+            <input type="number" id="ocrRows" value="2" min="1" max="6" title="行数">
+            <input type="number" id="ocrCols" value="4" min="1" max="6" title="列数">
+          </div>
+          <div class="tip">行 × 列。默认 2 行 4 列，适合 8 人房。</div>
+          <button class="btn primary block" id="runOcrBtn" style="margin-top:10px">识别截图</button>
+          <div class="tip" id="ocrStatus">首次识别需联网加载 OCR 库。</div>
+        </div>
+      </div>
+      <div class="field" style="margin-top:4px">
+        <label>识别结果（可编辑）</label>
+        <div class="ocr-preview" id="ocrPreview"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" data-close="ocrModal">取消</button>
+      <button class="btn primary" id="applyOcrBtn">填入玩家</button>
+    </div>
+  </div>
+</div>
+
+<!-- 对局记录 -->
+<div class="modal" id="historyModal">
+  <div class="modal-box wide">
+    <div class="modal-head">
+      <div>
+        <h3>对局记录</h3>
+        <div class="modal-sub">结束本局时自动归档，最多保留 30 局</div>
+      </div>
+      <button class="btn sm ghost modal-close" data-close="historyModal">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="history-list" id="historyList"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="clearHistoryBtn">清空记录</button>
+      <button class="btn" id="exportHistoryBtn">导出历史 JSON</button>
+      <button class="btn ghost" id="exportCurrentBtn">导出本局</button>
+      <button class="btn ghost" id="importCurrentBtn">导入本局</button>
+      <button class="btn primary" data-close="historyModal">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 更多（移动端） -->
+<div class="modal" id="moreModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div>
+        <h3>更多</h3>
+        <div class="modal-sub">换设备、场景和本局数据</div>
+      </div>
+      <button class="btn sm ghost modal-close" data-close="moreModal">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="more-grid">
+        <button class="btn" id="moreSceneBtn">使用场景</button>
+        <button class="btn" id="moreHistoryBtn">对局记录</button>
+        <button class="btn" id="moreExportBtn">导出本局</button>
+        <button class="btn" id="moreImportBtn">导入本局</button>
+        <button class="btn" id="moreNewGameBtn">新一局</button>
+        <button class="btn" id="moreHelpBtn">使用说明</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 使用场景 -->
+<div class="modal" id="sceneModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div>
+        <h3>选择使用场景</h3>
+        <div class="modal-sub">决定录音方式和界面布局</div>
+      </div>
+      <button class="btn sm ghost modal-close" data-close="sceneModal">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="scene-card" role="button" tabindex="0" data-scene="pc">
+        <span class="scene-radio"></span>
+        <div><h4>电脑玩 · 本机自动记录</h4><p>游戏和本页在同一台电脑。开始本轮自动占用麦克风转写，三栏同屏。</p></div>
+      </div>
+      <div class="scene-card" role="button" tabindex="0" data-scene="phone_second">
+        <span class="scene-radio"></span>
+        <div><h4>手机玩 · 另一台设备记录（推荐）</h4><p>电脑、平板或旧手机放桌上自动转写；游戏手机照常开语音，互不抢麦。</p></div>
+      </div>
+      <div class="scene-card" role="button" tabindex="0" data-scene="phone_local">
+        <span class="scene-radio"></span>
+        <div><h4>手机玩 · 本机快速记录</h4><p>同一台手机时游戏会占用麦克风。建议用席位胶囊切人 + 键盘听写 / 手动补录。</p></div>
+      </div>
+      <div class="scene-hint" style="display:block;margin-top:12px;">
+        切换场景不会清空记录。手机端会自动使用底部「记录 / 玩家 / 研判」标签布局。
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" data-close="sceneModal">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 使用说明 -->
+<div class="modal" id="helpModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div>
+        <h3>两种玩法怎么用</h3>
+        <div class="modal-sub">电脑自动转写，手机按条件降级</div>
+      </div>
+      <button class="btn sm ghost modal-close" data-close="helpModal">关闭</button>
+    </div>
+    <div class="modal-body">
+      <div class="help-list">
+        <div>
+          <div class="help-k">电脑玩</div>
+          Steam 游戏语音不会自动送入网页。外放可由麦克风收音；戴耳机时需把系统/游戏音频通过虚拟声卡设为浏览器默认输入，或用备用设备收外放。建议 Chrome / Edge。普通麦克风可能只录到你自己。
+        </div>
+        <div>
+          <div class="help-k">手机玩 · 另一台设备记录</div>
+          把电脑、平板或旧手机放在桌上打开本页，收录游戏手机的外放声音。耳机中的队友语音无法被备用设备麦克风直接听到。
+        </div>
+        <div>
+          <div class="help-k">手机玩 · 本机记录</div>
+          <span class="help-warn">同一台手机，游戏语音会占用麦克风，自动转写可能失败。</span>
+          用「席位胶囊」或「下一位」快速切发言人，再配合输入法的键盘听写 / 手动补录；录音按钮仍可手动尝试。
+        </div>
+        <div>
+          <div class="help-k">换设备</div>
+          更多 → 导出本局，把 JSON 发到另一台设备；在另一台打开 → 更多 → 导入本局。电脑端在「对局记录」里也能导入导出。
+        </div>
+        <div>
+          <div class="help-k">数据</div>
+          本页不保存音频，对局文本存于当前浏览器；浏览器语音识别可能发送音频到其服务商。导出本局包含地图、声明与手动笔记。
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" data-close="helpModal">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="roleModal"><div class="modal-box">
+  <div class="modal-head"><h3>职业标记</h3><button class="btn sm ghost" data-close="roleModal" style="margin-left:auto">关闭</button></div>
+  <div class="modal-body">
+    <div class="field"><label for="rolePlayer">玩家</label><select id="rolePlayer"></select></div>
+    <div class="field"><label for="roleInput">手动笔记（不会冒充玩家自报）</label><input type="text" class="role-note-input" id="roleInput" list="roleOptions" maxlength="30" placeholder="选择职业，或输入国际服新职业"><datalist id="roleOptions"></datalist></div>
+    <p class="map-note">中英文职业名自动归一；自报身份随发言自动标记。手动标记单独保存，留空可清除该玩家笔记。</p>
+    <button class="btn primary" id="saveRoleBtn">保存职业笔记</button>
+  </div>
+</div></div>
+<input type="file" id="gameFileInput" accept=".json,application/json" hidden>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+/* 房间轮廓依据游戏地图截图重绘，非官方美术资源。坐标仅用于口述报点。
+ * 参考：gamerjournalist.com/all-maps-in-goose-goose-duck/（2023-01-05）
+ * Steam 社区指南：2620700282。布局可能随游戏版本变化。
+ * 每项：中文名、英文/别名、标签与定位锚点 x/y、轮廓。
+ */
+window.GGD_FLOORPLANS = (() => {
+  const box=(x,y,w,h)=>`${x},${y} ${x+w},${y} ${x+w},${y+h} ${x},${y+h}`;
+  const data={
+    mallard:[1024,576,'庄园',[
+      ['图书馆','Library',145,108,'40,20 255,20 255,190 90,190 40,155'],
+      ['书房','Study',157,225,'90,190 255,190 255,274 90,274 60,253 60,209'],
+      ['阳光房','Sun Room',610,53,'536,61 564,18 652,18 685,61'],
+      ['厨房','Kitchen',474,173,'308,120 544,120 544,246 451,246 451,342 406,342 406,195 308,195'],
+      ['庭院','Courtyard',622,185,box(546,120,154,126)],
+      ['餐厅','Dining Room,Cafeteria,食堂',581,290,box(453,249,247,92)],
+      ['厕所','Lavatory',810,88,box(744,56,133,67)],
+      ['工作室','Studio',757,248,box(703,173,110,149)],
+      ['西翼','West Wing',428,430,box(307,391,270,86)],
+      ['门厅','Foyer',611,438,'579,391 632,391 632,479 648,479 648,560 580,560 580,479'],
+      ['东翼','East Wing',778,427,box(635,391,225,88)],
+      ['休息室','Sitting Room',911,447,box(863,418,101,72)],
+      ['池塘','The Pond,Pond',944,208,box(882,140,133,225)],
+      ['庄园外围','The Grounds,Grounds',225,474,'94,278 174,278 174,328 297,328 297,346 265,346 265,479 577,479 577,548 94,548'],
+      ['走廊','Hallway',397,85,'259,62 742,62 742,127 877,127 877,390 818,390 818,169 703,169 703,119 307,119 307,194 405,194 405,343 702,343 702,325 816,325 816,389 336,389 336,292 209,292 209,276 258,276']
+    ]],
+    mothergoose:[768,432,'飞船',[
+      ['淋浴间','Pond Showers,Showers',383,28,'352,28 367,8 399,8 414,30 399,52 367,52'],
+      ['船员宿舍','Crew Quarters',365,89,'303,99 318,75 351,75 368,52 400,52 415,73 402,96 415,118 400,138 369,138'],
+      ['电力室','Electrical,电房,电气室',262,134,'202,140 217,119 251,119 266,98 300,98 315,119 299,139 266,139 251,162 218,184'],
+      ['引擎室','Engines,Engine Room,机房',66,267,'3,273 18,250 51,250 66,230 99,230 116,251 99,273 114,295 98,316 65,316 50,295 18,295'],
+      ['反应堆','Reactor',158,267,'105,270 119,252 153,252 168,230 199,230 199,316 169,316 153,295 119,295'],
+      ['保安室','Security,监控室',232,247,'204,229 219,208 251,208 266,229 251,250 267,273 251,294 219,294 204,272 218,251'],
+      ['医疗室','Medical,医务室',333,195,'301,185 318,165 350,165 366,185 350,209 366,230 350,249 318,249 302,229 318,208'],
+      ['武器室','Weapons,军械库',432,204,'399,164 448,164 465,184 449,207 465,229 448,250 416,250 399,229'],
+      ['娱乐室','Rec Room',391,270,'365,230 399,230 416,252 448,252 465,274 447,294 415,294 399,316 366,316 350,293 366,274 350,253'],
+      ['餐厅','Cafeteria,食堂',284,313,'233,275 264,275 280,253 299,253 299,275 318,296 351,296 366,317 351,339 317,339 301,360 267,360 251,339 218,339 202,318'],
+      ['孵化室','Hatchery',212,365,'169,340 218,340 235,341 266,361 251,383 219,383 203,407 169,407 153,385 169,363'],
+      ['储藏室','Storage,储物间',402,327,'365,319 399,299 448,299 465,319 449,342 416,342 400,361 352,361'],
+      ['货舱','Cargo Bay',434,363,'416,344 449,344 465,364 450,385 416,385 400,364'],
+      ['通讯室','Communications',578,270,'549,251 568,230 600,230 615,251 600,272 615,295 600,316 567,316 550,295'],
+      ['驾驶舱','Bridge,舰桥',656,270,'599,231 617,208 649,208 665,231 699,231 715,252 699,274 714,296 699,317 665,317 649,339 617,339 599,317 615,296 599,274 615,252']
+    ]],
+    'black-swan':[768,432,'黑天鹅',[
+      ['淋浴间','Pond Showers,Showers',348,17,'320,19 335,1 362,1 377,20 361,40 336,40'],
+      ['船员宿舍','Crew Quarters',334,70,'276,76 310,39 335,40 361,40 378,62 362,80 376,95 361,111 334,111'],
+      ['反应堆','Reactor',244,124,'200,94 229,94 245,113 272,113 290,133 274,152 242,152 228,168 200,168'],
+      ['引擎室','Engines,Engine Room,机房',240,221,'201,206 224,206 241,188 272,188 290,205 274,223 289,241 272,260 242,260 225,243 199,243 184,225'],
+      ['娱乐室','Rec Room',454,115,'364,75 455,75 470,94 497,94 507,112 489,134 458,134 444,150 404,150 424,126 406,109'],
+      ['驾驶舱','Bridge,舰桥',366,199,'337,151 370,151 386,169 405,170 423,188 406,206 421,224 404,242 376,242 363,259 337,259 318,242 332,223 318,204 332,187 318,169'],
+      ['保安室','Security,监控室',529,180,'503,150 534,150 554,168 539,186 554,205 536,224 508,224 493,205 510,187'],
+      ['武器室','Weapons,军械库',570,242,'553,207 584,207 599,226 581,243 598,262 582,280 552,280 537,263 552,244 537,225'],
+      ['电力室','Electrical,电房,电气室',493,298,'452,301 476,281 551,280 566,297 549,317 521,317 507,335 477,335'],
+      ['医疗室','Medical,医务室',524,344,'507,302 537,302 552,320 538,338 553,355 538,373 507,373 491,355 507,337 493,321'],
+      ['孵化室','Hatchery',454,367,'423,337 452,337 469,355 490,355 507,373 491,390 466,390 451,408 423,408 406,390 422,374 406,356'],
+      ['储藏室','Storage,储物间',368,385,'330,373 350,356 404,356 420,373 405,393 420,410 404,428 376,428 361,411 333,411 318,393'],
+      ['餐厅','Cafeteria,食堂',310,352,'276,332 292,316 319,316 335,335 361,335 377,354 361,374 335,374 319,391 291,391 275,373 259,354'],
+      ['通讯室','Communications',369,290,'320,264 378,283 407,290 418,305 405,332 344,332 328,314 334,298 318,284']
+    ]],
+    nexus:[768,432,'殖民地',[
+      ['医疗室','Medical,医务室',166,43,'130,40 177,18 202,58 151,79'],
+      ['农业区','Agriculture',204,106,'160,84 180,69 211,67 233,79 247,100 245,126 223,148 182,149 160,129'],
+      ['电力室','Electrical,电房,电气室',107,113,'70,96 100,96 100,90 137,90 145,117 139,145 116,145 116,166 93,166 93,140 70,140'],
+      ['维护室','Maintenance,维修室',117,193,'67,181 88,168 139,168 160,179 163,218 140,218 140,226 89,226 67,210'],
+      ['引擎室','Engines,Engine Room,机房',62,241,'1,222 39,222 39,235 46,235 46,220 111,220 111,268 45,268 45,255 36,255 36,273 1,273'],
+      ['低温实验室','Cryo Lab',266,171,'216,168 230,148 250,142 278,150 287,158 291,147 317,147 317,197 217,197'],
+      ['驾驶舱','Bridge,舰桥',377,152,'326,134 345,115 369,109 391,112 412,132 441,134 441,171 413,172 392,191 359,191 339,180 326,161'],
+      ['通讯室','Communications',371,254,'333,222 382,222 383,234 413,234 413,258 401,263 401,294 333,294'],
+      ['保安室','Security,监控室',167,310,'145,282 198,282 198,342 133,342 133,300'],
+      ['出发区','Departure Bay',253,345,'200,326 221,326 227,318 295,318 310,333 310,362 295,378 199,378'],
+      ['传送室','Teleporter,传送器',556,210,'520,195 552,175 588,175 588,250 520,250'],
+      ['生物实验室','Bio Lab',741,223,'717,205 719,192 738,183 753,186 765,197 765,259 751,272 734,273 718,261'],
+      ['着陆区','Landing Bay',625,349,'567,318 585,303 663,303 683,321 683,397 565,397']
+    ]],
+    goosechapel:[1024,576,'鹅教堂',[
+      ['酒馆','Ye Olde Tavern,Tavern',184,93,'132,60 201,60 203,49 221,49 221,60 246,60 246,113 229,133 132,133'],
+      ['市长办公室','Mayors Office,Mayor’s Office',352,79,box(291,49,123,65)],
+      ['理发店','Barber Shop',486,91,box(433,65,105,51)],
+      ['酿酒区','Distillery District',316,153,'242,117 339,117 342,128 411,120 411,148 356,199 250,199 249,155 219,155 219,136'],
+      ['法院','Courthouse',669,101,'556,75 614,75 620,68 780,68 780,151 747,163 715,139 556,139'],
+      ['礼拜堂','House of Worship,教堂',852,91,'793,61 870,61 870,41 909,41 909,125 842,125 842,147 793,147'],
+      ['银行','Bank',643,197,'556,172 696,172 714,190 714,229 659,229 659,240 620,240 620,228 556,228'],
+      ['广场','The Plaza,Plaza',782,206,'749,165 793,146 838,146 838,220 810,241 784,246 780,264 716,264 716,193'],
+      ['城镇广场','Town Square',490,257,box(431,217,117,86)],
+      ['警察局','Police Station,监狱,Jail,牢房',355,303,'289,274 426,274 426,336 370,336 370,351 336,351 336,335 289,335'],
+      ['工厂','Factory',108,323,'76,252 127,252 144,273 144,357 125,357 125,386 151,386 151,446 76,446'],
+      ['仓库','Warehouse',331,428,'239,399 285,399 289,406 424,399 424,455 238,455'],
+      ['登岸区','The Landing,Landing',488,439,box(431,395,119,86)],
+      ['港口','Port',620,435,'556,403 647,403 647,418 681,418 681,479 650,479 649,460 611,460 611,470 557,460'],
+      ['暗巷区','Shady Light District',809,326,'764,244 782,244 782,314 837,314 837,226 861,226 861,278 902,278 902,291 866,291 866,332 944,332 944,347 866,347 866,409 767,409'],
+      ['开膛手小屋','Rippers Shack,Ripper’s Shack',811,367,box(786,350,48,42)],
+      ['码头','Wharf',558,493,'432,481 694,481 694,505 556,505 556,559 518,559 518,505 465,505 465,544 432,544'],
+      ['街道','The Streets,Streets',316,360,'145,250 250,250 250,204 276,204 276,250 430,250 430,275 277,275 277,355 430,355 430,308 460,308 460,353 550,353 550,380 460,380 460,394 431,394 431,382 279,382 279,406 252,406 252,383 146,383 146,357 250,357 250,276 145,276']
+    ]],
+    jungle:[1024,576,'丛林神殿',[
+      ['王座室','Throne Room',339,98,box(279,58,120,87)],
+      ['喷泉','Fountain',618,107,'536,68 706,68 706,149 647,149 647,171 593,171 593,147 536,147'],
+      ['西宝藏室','West Treasure Room',336,179,box(276,154,123,66)],
+      ['宝藏室','Treasure Room',534,184,box(477,156,110,64)],
+      ['前厅','Antechamber',722,187,'659,157 785,157 785,233 747,233 747,221 659,221'],
+      ['准备室','Preparation Room',184,249,box(125,223,122,64)],
+      ['集结区','Staging Area',186,353,'123,320 256,320 256,364 238,364 238,386 147,386 123,370'],
+      ['墓室','Burial Chamber',623,262,'541,225 593,225 605,247 644,247 644,226 703,226 703,301 642,301 642,313 599,313 599,301 538,301'],
+      ['祭拜坑','Pit of Worship',404,343,box(356,326,97,48)],
+      ['祭坛','Sacrificial Altar,献祭祭坛',618,338,'318,281 356,281 356,307 454,307 454,324 511,325 513,307 598,307 598,317 642,317 642,308 734,308 734,367 650,367 650,402 594,402 594,369 547,369 505,381 505,400 319,400 319,379 349,379 349,321 319,321'],
+      ['训练场','Training Grounds',944,343,'883,309 1008,309 1008,378 947,378 947,397 883,397'],
+      ['营地','Campsite',623,474,'596,402 649,402 649,426 684,426 684,521 562,521 562,426 596,426'],
+      ['储物区','Stores',422,494,'344,490 394,490 427,459 493,459 493,520 344,520']
+    ]],
+    basement:[1024,576,'地下室',[
+      ['实验室','Laboratory',380,91,box(261,64,239,55)],
+      ['锅炉房','Boiler Room',675,106,'501,63 532,63 532,90 611,90 611,66 680,66 680,83 749,83 749,170 616,170 616,119 501,119'],
+      ['地牢','Dungeon',254,203,box(201,155,107,93)],
+      ['储藏室','Storage,储物间',365,207,'308,155 416,155 416,268 353,268 353,249 309,249'],
+      ['更衣室','Lockers',370,290,'327,268 389,268 389,251 416,251 416,330 327,330'],
+      ['祭坛','Sacrificial Altar,献祭祭坛',518,203,box(455,156,125,106)],
+      ['前厅','Antechamber',516,297,'455,265 580,265 580,331 533,331 533,351 494,351 494,331 455,331'],
+      ['书房','Study',684,222,'618,174 749,174 749,290 662,290 662,259 618,259'],
+      ['雾洞','Foggy Cave',910,195,'824,96 848,68 965,68 983,86 983,310 964,334 936,346 809,346 809,173 824,173'],
+      ['南储藏室','South Storage',404,395,box(329,369,147,51)],
+      ['隧道入口','Tunnel Entrance',389,476,'329,420 393,420 393,446 454,446 454,517 322,517 322,465'],
+      ['礼堂','Auditorium',772,456,'619,293 660,293 660,319 682,319 682,293 748,293 748,374 793,374 793,400 825,411 850,438 863,474 846,501 808,525 772,532 729,520 694,493 682,468 682,422 477,422 477,369 618,369'],
+      ['深坑','The Pit,Pit',86,514,'31,481 142,481 152,493 152,552 31,552'],
+      ['隧道','Tunnels',172,360,'108,190 195,190 195,220 138,220 138,310 58,310 58,329 162,329 162,398 118,398 118,439 247,439 247,412 206,412 206,336 251,336 251,290 282,290 282,367 237,367 237,385 278,385 278,531 157,531 157,505 247,505 247,473 35,473 35,408 67,408 67,442 89,442 89,374 132,374 132,352 33,352 33,280 108,280']
+    ]]
+  };
+  const corridors={
+    mothergoose:'M101 244 L283 154 L335 130 L383 153 V234 M283 154 V276 M103 302 L169 337 M252 358 L285 377 L320 350 M447 274 H565',
+    'black-swan':'M305 78 V317 M365 57 L415 86 M370 86 L412 109 M373 163 L405 148 M492 131 L527 146 M571 282 L552 312 M372 242 V263 H435 V336',
+    nexus:'M136 111 H160 M135 145 V173 M119 218 V246 H170 V289 M173 142 V208 H368 V220 M247 195 V326 M269 256 H335 M590 231 H715 M623 231 V302',
+    goosechapel:'M401 139 H539 V243 M539 152 H714 M551 248 H715 M456 355 H757 M854 210 H881 M266 199 V256',
+    jungle:'M402 111 H529 M438 113 V253 L505 269 H530 M708 121 H753 V145 M788 176 H912 V308 M708 266 H803 V226 M258 181 L153 194 L130 220 M125 239 L26 286 L26 304 L122 351 M191 390 V419 H329 L397 444 L421 458 M502 510 H562 M737 332 H880',
+    basement:'M225 159 V39 H709 V53 H787 V325 M250 134 H599 V352 H437 V133 M319 350 V458 M618 352 H750'
+  };
+  return Object.fromEntries(Object.entries(data).map(([id,[width,height,title,rows]])=>[id,{width,height,title,corridors:corridors[id]||'',rooms:rows.map(([name,aliases,x,y,points])=>({name,aliases:aliases.split(','),x,y,points}))}]));
+})();
+
+</script>
+<script>
+(() => {
+'use strict';
+
+// ==================== 常量 ====================
+const STORE_KEY = 'ggd_copilot_state_v3';
+const HISTORY_KEY = 'ggd_copilot_history_v1';
+const ROLES = ['鹅','鸭子','加拿大鹅','正义使者','殡仪员','警长','复仇者','星界行者','模仿者','刺客','专业杀手','静语者','食鸟鸭','政治家','锁匠','冒险家','侦探','通灵','观鸟者','恋人','派对狂','忍者','隐身者','渡鸦','传教士','变形者','呆呆鸟','探测员','狙击手','鸽子','科学家','肉汁','连环杀手','爆炸王','超能力者','说客','默剧演员','猎鹰','士兵','生存主义者','掠夺者','跟踪者','小丑','鹈鹕','工程师','医师'];
+const GENERIC_ROLES = ['鹅','鸭子','未知'];
+const LOCATIONS = ['大堂','餐厅','厨房','引擎室','指挥室','医疗室','实验室','保安室','储藏室','酒窖','军械库','墓地','走廊','卧室','钟楼','码头','温室','冰库','熔炉','监狱','花园','图书馆','岗亭','通风口'];
+const COLORS = ['#5eead4','#93c5fd','#f0abfc','#fcd34d','#86efac','#fca5a5','#c4b5fd','#fdba74','#67e8f9','#f9a8d4','#a3e635','#e5e7eb','#7dd3fc','#fda4af','#bef264','#d8b4fe'];
+const CN_NUM = ['','一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五','十六'];
+const SEV_LABEL = { high:'高', medium:'中', low:'低' };
+
+// 地图名来源：Goose Goose Duck Wiki / Maps；地点仅作为口述索引，不推断物理距离。
+const MAPS = [
+  ['mallard','Mallard Manor · 马拉德庄园',['餐厅','厨房','门厅','庭院','庄园外围']],
+  ['mothergoose','S.S. Mothergoose · 鹅妈妈飞船',['餐厅','电力室','引擎室','孵化室']],
+  ['black-swan','Black Swan · 黑天鹅',[]], ['nexus','Nexus Colony · 联结殖民地',[]],
+  ['goosechapel','Goosechapel · 鹅教堂',['工厂','广场','仓库','监狱']],
+  ['jungle','Jungle Temple · 丛林神殿',[]], ['basement','The Basement · 地下室',[]],
+  ['sands','Ancient Sands · 古沙',[]], ['bloodhaven','Bloodhaven · 血港',[]],
+  ['eagleton','Eagleton Springs · 鹰翔温泉',[]], ['carnival','The Carnival · 嘉年华',[]],
+  ['mallardon','Mallardon · 哥斯拉地图',[]], ['custom','其他 / 自定义地图',[]]
+].map(([id,name,rooms])=>({id,name,rooms}));
+const FLOORPLANS = window.GGD_FLOORPLANS || {};
+MAPS.forEach(m=>{if(FLOORPLANS[m.id])m.rooms=FLOORPLANS[m.id].rooms.map(r=>r.name);});
+const LOCATION_ALIASES = Object.assign(Object.create(null), {
+  餐厅:['食堂','Cafeteria','Dining Room'], 厨房:['Kitchen'], 门厅:['Foyer'], 庭院:['Courtyard'],
+  庄园外围:['The Grounds'], 电力室:['电房','电气室','Electrical'], 引擎室:['机房','Engines','Engine Room'],
+  孵化室:['Hatchery'], 工厂:['Factory'], 广场:['The Plaza','Plaza'], 仓库:['Warehouse'],
+  监狱:['牢房','Jail'], 医疗室:['医务室','Medical'], 保安室:['监控室','Security'],
+  储藏室:['储物间','Storage'], 图书馆:['Library'], 走廊:['Hallway'], 大堂:['大厅','Lobby']
+});
+const ROLE_ALIASES = Object.assign(Object.create(null), {
+  鹅:['Goose'],鸭子:['Duck'],加拿大鹅:['加拿大','Canadian'],警长:['Sheriff'],正义使者:['正义','Vigilante'],
+  工程师:['工程','Engineer'],侦探:['Detective'],殡仪员:['Mortician'],通灵:['通灵者','Medium'],
+  肉汁:['Gravy'],观鸟者:['Birdwatcher'],模仿者:['Mimic'],保镖:['Bodyguard'],网红:['Celebrity'],
+  政治家:['Politician'],锁匠:['Locksmith'],冒险家:['Adventurer'],复仇者:['Avenger'],星界行者:['Astral'],
+  跟踪者:['Stalker'],生存主义者:['Survivalist'],科学家:['Scientist'],说客:['Lobbyist'],士兵:['Soldier'],
+  街头小孩:['Street Urchin'],追踪者:['Tracker'],占卜师:['Fortune Teller'],验尸官:['Coroner'],
+  探测员:['Sensor'],清醒梦者:['Lucid Dreamer'],恋人:['Lover'],
+  食鸟鸭:['Cannibal'],变形者:['Morphling'],静语者:['Silencer'],专业杀手:['Professional'],
+  间谍:['Spy'],刺客:['Assassin'],雇佣杀手:['Hitman'],告密者:['Snitch'],派对狂:['Party'],
+  爆炸王:['Demolitionist'],身份窃贼:['Identity Thief'],忍者:['Ninja'],殡葬者:['Undertaker'],
+  隐身者:['Invisibility'],连环杀手:['Serial Killer'],术士:['Warlock'],超能力者:['Esper'],传教士:['Preacher'],
+  丘比特:['Cupid'],呆呆鸟:['Dodo Bird','Dodo'],秃鹫:['Vulture'],鸽子:['Pigeon'],猎鹰:['Falcon'],
+  决斗呆呆鸟:['Dueling Dodos'],鹈鹕:['Pelican'],渡鸦:['Raven'],布谷鸟:['Cuckoo'],喜鹊:['Magpie'],
+  审判官:['Inquisitor'],圣徒:['Saint'],恶魔猎手:['Demon Hunter'],裁缝:['Seamstress'],乌鸦:['Crow']
+});
+ROLES.push(...Object.keys(ROLE_ALIASES).filter(r=>!ROLES.includes(r)));
+
+function roleNames() { return [...new Set([...ROLES,...state.settings.customRoles])]; }
+function canonicalRole(value) {
+  const v = String(value).trim();
+  return Object.keys(ROLE_ALIASES).find(k=> k===v || ROLE_ALIASES[k].some(a=>a.toLowerCase()===v.toLowerCase())) || v;
+}
+function locationEntries(mapId) {
+  const known = MAPS.find(m=>m.id===mapId)?.rooms || [];
+  const extra = state.settings.customLocations[mapId] || [];
+  const keys = [...new Set([...known,...extra.map(x=>x.name),...LOCATIONS,...Object.keys(LOCATION_ALIASES)])];
+  return keys.map(name=>({name,aliases:[...(LOCATION_ALIASES[name]||[]),...(FLOORPLANS[mapId]?.rooms.find(r=>r.name===name)?.aliases||[]),...(extra.find(x=>x.name===name)?.aliases||[])]}));
+}
+function normalizeSettings(raw = {}) {
+  const s = defaultSettings();
+  s.autoAdvance = raw.autoAdvance !== false; s.autoRoundCmd = raw.autoRoundCmd === true;
+  s.silenceSec = [0,4,6,8].includes(Number(raw.silenceSec)) ? Number(raw.silenceSec) : 0;
+  s.scene = ['pc','phone_second','phone_local'].includes(raw.scene) ? raw.scene : '';
+  s.sceneSet = raw.sceneSet === true;
+  s.mapId = MAPS.some(m=>m.id===raw.mapId) ? raw.mapId : 'mallard';
+  s.customRoles = Array.isArray(raw.customRoles) ? [...new Set(raw.customRoles.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,30)).filter(Boolean))].slice(0,80) : [];
+  for(const m of MAPS) {
+    const rows = raw.customLocations?.[m.id];
+    if(Array.isArray(rows)) s.customLocations[m.id] = rows.filter(x=>x && typeof x.name==='string').slice(0,60).map(x=>({name:x.name.trim().slice(0,30),aliases:Array.isArray(x.aliases)?x.aliases.filter(a=>typeof a==='string').slice(0,8).map(a=>a.trim().slice(0,40)):[]})).filter(x=>x.name);
+  }
+  return s;
+}
+function normalizeGame(raw) {
+  if(!raw || !Array.isArray(raw.players) || !raw.players.length || raw.players.length>16 || !Array.isArray(raw.speeches)) throw Error('对局结构无效');
+  const s = defaultState(); s.settings = normalizeSettings(raw.settings || {});
+  const ids = new Map();
+  s.players = raw.players.map((p,i)=>{
+    if(!p || typeof p!=='object') throw Error('玩家结构无效');
+    const old = String(p.id ?? 'seat_'+i);
+    if(ids.has(old)) throw Error('玩家 ID 重复');
+    const id = /^[\w-]{1,80}$/.test(old) ? old : uid()+'_'+i;
+    ids.set(old,id);
+    return {id,seat:i+1,name:String(p.name||'').slice(0,30),alive:p.alive!==false,color:COLORS[i%COLORS.length]};
+  });
+  const positive = v=> Number.isFinite(Number(v)) ? clamp(Math.floor(Number(v)),1,9999) : 1;
+  const stamp = v=>Number.isFinite(Number(v)) && Number(v)>0 ? Number(v) : Date.now();
+  const speechIds = new Set();
+  s.speeches = raw.speeches.slice(-2000).map(x=>{
+    if(!x || typeof x.text!=='string') throw Error('发言结构无效');
+    let id = /^[\w-]{1,80}$/.test(String(x.id||'')) ? String(x.id) : uid();
+    if(speechIds.has(id)) id=uid(); speechIds.add(id);
+    return {id,meeting:positive(x.meeting),playerId:ids.get(String(x.playerId))||null,text:x.text.slice(0,1000),ts:stamp(x.ts),source:['manual','mic','import','demo'].includes(x.source)?x.source:'import',mapId:MAPS.some(m=>m.id===x.mapId)?x.mapId:s.settings.mapId};
+  });
+  s.roleNotes = (Array.isArray(raw.roleNotes)?raw.roleNotes:[]).filter(n=>n && ids.has(String(n.playerId)) && typeof n.role==='string').slice(-100).map(n=>({id:uid(),playerId:ids.get(String(n.playerId)),role:n.role.slice(0,30),meeting:positive(n.meeting),ts:stamp(n.ts)}));
+  s.meeting = Math.max(positive(raw.meeting),...s.speeches.map(x=>x.meeting));
+  s.meetingActive = raw.meetingActive===true; s.everStarted=raw.everStarted===true || s.speeches.length>0;
+  s.startedAt=s.meetingActive?stamp(raw.startedAt):null;
+  s.turnOrder=Array.isArray(raw.turnOrder)?[...new Set(raw.turnOrder.map(id=>ids.get(String(id))).filter(Boolean))]:[];
+  s.activeSpeakerId=ids.get(String(raw.activeSpeakerId)) || (s.everStarted?null:s.players.find(p=>p.alive)?.id) || null;
+  if(s.everStarted && !s.meetingActive && !Array.isArray(raw.turnOrder))s.activeSpeakerId=null;
+  return s;
+}
+
+// ==================== 工具 ====================
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+const fmtTime = (ts) => {
+  const d = new Date(ts);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+};
+const fmtDur = (ms) => {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(total / 60), s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
+const displayName = (p) => p ? ((p.name && p.name.trim()) ? p.name.trim() : `${p.seat}号`) : '未知';
+const tierOf = (score) => score >= 55 ? 't1' : score >= 30 ? 't2' : score >= 12 ? 't3' : '';
+const tierLabel = (score) => score >= 55 ? '高危' : score >= 30 ? '可疑' : score >= 12 ? '留意' : '低';
+
+// ==================== 状态 ====================
+function defaultSettings() {
+  return { autoAdvance: true, autoRoundCmd: false, silenceSec: 0, scene: '', sceneSet: false,
+    mapId: 'mallard', customLocations: {}, customRoles: [] };
+}
+function defaultState() {
+  return {
+    players: [],
+    speeches: [],
+    meeting: 1,
+    meetingActive: false,
+    everStarted: false,
+    startedAt: null,
+    activeSpeakerId: null,
+    turnOrder: [],
+    settings: defaultSettings(),
+    roleNotes: [],
+    demo: false
+  };
+}
+function emptyAnalysis() {
+  return {
+    claims: [],
+    claimsBySpeech: new Map(),
+    evidence: [],
+    scores: new Map(),
+    reasons: new Map(),
+    vote: { playerId: null, label: '信息不足', detail: '继续记录，系统会自动给出建议。' },
+    stats: {}
+  };
+}
+
+let state = defaultState();
+let analysis = emptyAnalysis();
+let interimText = '';
+let demoRun = false;
+let demoTimers = [];
+let recog = null;
+let wantListen = false;
+let listenActive = false;
+let restartTimer = null;
+let focusPlayerId = null;
+let timerHandle = null;
+let lastRecordError = '';
+let wakeLock = null;
+let silenceTimer = null;
+let turnHasSpeech = false;
+let mapRound = 'current', mapPlayer = '', mapSource = 'all';
+let mapCursor = null, mapZoom = 1;
+
+const playerById = (id) => state.players.find(p => p.id === id) || null;
+const playerBySeat = (seat) => state.players.find(p => p.seat === seat) || null;
+const alivePlayers = () => state.players.filter(p => p.alive);
+const completedMeetingNumbers = () => {
+  const nums = [...new Set(state.speeches.map(s => s.meeting))];
+  return nums.filter(n => n !== state.meeting || !state.meetingActive);
+};
+
+// ==================== 持久化 ====================
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      players: state.players,
+      speeches: state.speeches,
+      meeting: state.meeting,
+      meetingActive: state.meetingActive,
+      everStarted: state.everStarted,
+      startedAt: state.startedAt,
+      activeSpeakerId: state.activeSpeakerId,
+      settings: state.settings,
+      turnOrder: state.turnOrder,
+      roleNotes: state.roleNotes
+    }));
+  } catch (e) {
+    toast('本地存储写入失败，可能是空间不足', 'warn');
+  }
+}
+
+function loadState() {
+  for(const key of [STORE_KEY,'ggd_copilot_state_v2','ggd_copilot_state_v1']) {
+    try {
+      const raw = localStorage.getItem(key);
+      if(!raw) continue;
+      state = normalizeGame(JSON.parse(raw));
+      return;
+    } catch(e) { console.warn('未能恢复 '+key, e.message); }
+  }
+}
+
+// ==================== 玩家 ====================
+function buildPlayers(count) {
+  return Array.from({ length: count }, (_, i) => ({
+    id: uid() + i,
+    seat: i + 1,
+    name: '',
+    alive: true,
+    color: COLORS[i % COLORS.length]
+  }));
+}
+
+function setPlayerCount(n) {
+  n = clamp(parseInt(n, 10) || 8, 4, 16);
+  if (state.speeches.length && !confirm('调整人数会清空本局发言与轮次，确定继续？')) {
+    $('#playerCount').value = state.players.length;
+    return;
+  }
+  const names = state.players.map(p => p.name);
+  stopDemo();
+  stopMic(true);
+  state.players = buildPlayers(n).map((p, i) => ({ ...p, name: names[i] || '' }));
+  state.turnOrder=[];
+  state.speeches = [];
+  state.roleNotes = [];
+  state.meeting = 1;
+  state.meetingActive = false;
+  state.everStarted = false;
+  state.startedAt = null;
+  state.activeSpeakerId = state.players[0].id;
+  focusPlayerId = null;
+  save();
+  renderAll();
+  toast(`已切换为 ${n} 人局`, 'info');
+}
+
+function setActiveSpeaker(id, opts = {}) {
+  const p = playerById(id);
+  if (!p) return;
+  if (!p.alive && !opts.force) {
+    toast(`${displayName(p)} 已出局，不能作为发言人`, 'warn');
+    return;
+  }
+  clearTimeout(silenceTimer);
+  turnHasSpeech = false;
+  state.activeSpeakerId = p.id;
+  if (opts.silent !== true) save();
+  renderPlayers();
+  renderSpeakerStrip();
+  renderRecorder();
+  if (!opts.silent) toast(`当前发言人：${displayName(p)}（${p.seat}号）`, 'info', 1400);
+}
+
+function speakersInOrder() {
+  const ordered=new Set(state.turnOrder);
+  return [...state.turnOrder.map(playerById).filter(p=>p?.alive),...alivePlayers().filter(p=>!ordered.has(p.id))];
+}
+function applyTurnOrder(value) {
+  const seats=value.trim().split(/[\s,，、→]+/).map(s=>/^\d{1,2}号?$/.test(s)?parseInt(s,10):0);
+  const alive=alivePlayers(), chosen=seats.map(playerBySeat);
+  if(!chosen.every(p=>p?.alive) || new Set(seats).size!==seats.length || (seats.length!==1 && seats.length!==alive.length)) {
+    toast('请输入一个存活首位，或完整的不重复存活席位顺序','warn');return false;
+  }
+  const start=alive.indexOf(chosen[0]);
+  state.turnOrder=(chosen.length===1?[...alive.slice(start),...alive.slice(0,start)]:chosen).map(p=>p.id);
+  setActiveSpeaker(state.turnOrder[0]);return true;
+}
+function moveSpeaker(dir) {
+  const list = speakersInOrder();
+  if (!list.length) return;
+  let idx = list.findIndex(p => p.id === state.activeSpeakerId);
+  if (idx < 0) idx = dir > 0 ? -1 : 0;
+  const next = list[(idx + dir + list.length) % list.length];
+  setActiveSpeaker(next.id);
+}
+
+function advanceSpeaker() {
+  clearTimeout(silenceTimer);
+  turnHasSpeech = false;
+  const list = speakersInOrder();
+  if (list.length < 2 || !state.activeSpeakerId) return;
+  let idx = list.findIndex(p => p.id === state.activeSpeakerId);
+  const next = idx < 0 ? list[0] : list[(idx + 1) % list.length];
+  state.activeSpeakerId = next.id;
+  save();
+}
+
+function toggleAlive(id) {
+  const p = playerById(id);
+  if (!p) return;
+  const before=speakersInOrder(),at=before.indexOf(p);
+  p.alive = !p.alive;
+  if (!p.alive && state.activeSpeakerId === p.id) {
+    const next = [...before.slice(at+1),...before.slice(0,at)].find(x=>x.alive);
+    state.activeSpeakerId = next ? next.id : null;
+  }
+  save();
+  renderAll();
+  toast(`${displayName(p)} 已标记为${p.alive ? '存活' : '出局'}`, 'info', 1500);
+}
+
+function beginRename(id) {
+  const p = playerById(id);
+  const card = document.querySelector(`.player[data-player="${id}"]`);
+  if (!p || !card) return;
+  const nameEl = card.querySelector('.p-name');
+  if (!nameEl) return;
+  const input = document.createElement('input');
+  input.className = 'rename-input';
+  input.maxLength = 10;
+  input.value = p.name || '';
+  nameEl.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const commit = () => {
+    if (done) return;
+    done = true;
+    p.name = input.value.trim().slice(0, 10);
+    save();
+    renderAll();
+  };
+  input.addEventListener('blur', commit);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+    if (e.key === 'Escape') { done = true; renderAll(); }
+  });
+}
+
+function applyRosterNames(names) {
+  const list = names.map(s => String(s || '').trim()).filter(Boolean).slice(0, 16);
+  if (!list.length) { toast('没有解析到名字', 'warn'); return; }
+  if (list.length !== state.players.length && state.speeches.length) {
+    toast('名单数量和当前人数不一致，未修改', 'warn');
+    return;
+  }
+  if (list.length > state.players.length) {
+    const add = list.length - state.players.length;
+    for (let i = 0; i < add; i++) {
+      state.players.push({
+        id: uid() + '_' + i,
+        seat: state.players.length + 1,
+        name: '',
+        alive: true,
+        color: COLORS[state.players.length % COLORS.length]
+      });
+    }
+    $('#playerCount').value = state.players.length;
+  }
+  list.forEach((name, i) => { if (state.players[i]) state.players[i].name = name.slice(0, 10); });
+  save();
+  renderAll();
+  toast(`已填入 ${list.length} 个名字`, 'success');
+}
+
+function parseRosterText(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .map(line => line.replace(/^\d{1,2}\s*号?\s*[.、,)）:：-]?\s*/, '').trim())
+    .filter(Boolean);
+}
+
+// ==================== Toast ====================
+function toast(msg, type = 'info', ms = 2600) {
+  const wrap = $('#toasts');
+  const el = document.createElement('div');
+  el.className = 'toast' + (type === 'warn' ? ' warn' : type === 'err' ? ' err' : '');
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 220);
+  }, ms);
+}
+
+// ==================== 录音与转写 ====================
+function speechSupported() {
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+function initRecognition() {
+  if (recog) return recog;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  const r = new SR();
+  r.lang = 'zh-CN';
+  r.continuous = true;
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+
+  r.onstart = () => {
+    if (recog !== r || !wantListen) { try { r.abort(); } catch (_) {} return; }
+    listenActive = true;
+    lastRecordError = '';
+    renderRecorder();
+  };
+
+  r.onresult = (e) => {
+    if (recog !== r || !wantListen || !state.meetingActive) return;
+    clearTimeout(silenceTimer);
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const res = e.results[i];
+      const txt = ((res[0] && res[0].transcript) || '').trim();
+      if (res.isFinal) {
+        if (txt) commitSpeech(txt, 'mic');
+        interim = '';
+      } else {
+        interim += txt;
+      }
+    }
+    interimText = interim;
+    scheduleTurnPause();
+    renderRecorder();
+  };
+
+  r.onerror = (e) => {
+    if (recog !== r) return;
+    if (e.error === 'no-speech') return;
+    const map = {
+      'not-allowed': '麦克风权限被拒绝，请在地址栏允许麦克风后重试',
+      'service-not-allowed': '浏览器阻止了语音识别服务',
+      'audio-capture': '没有检测到可用的麦克风',
+      'network': '语音识别网络异常，检查网络后重试',
+      'aborted': ''
+    };
+    lastRecordError = map[e.error] || `语音识别出错：${e.error}`;
+    if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error)) {
+      wantListen = false;
+      listenActive = false;
+      clearTimeout(silenceTimer);
+      releaseWakeLock();
+    }
+    if (lastRecordError) {
+      renderRecorder();
+      toast(lastRecordError, 'warn', 3800);
+    }
+  };
+
+  r.onend = () => {
+    if (recog !== r) return;
+    listenActive = false;
+    if (wantListen && !demoRun) {
+      clearTimeout(restartTimer);
+      restartTimer = setTimeout(() => {
+        if (!wantListen) return;
+        try { r.start(); } catch (err) { /* 已在运行则忽略 */ }
+      }, 320);
+    } else {
+      renderRecorder();
+    }
+  };
+  recog = r;
+  return r;
+}
+
+function beginMeeting() {
+  if (state.meetingActive) return;
+  if (state.everStarted) state.meeting += 1;
+  state.meetingActive = true;
+  state.everStarted = true;
+  state.startedAt = Date.now();
+  if (state.activeSpeakerId && !playerById(state.activeSpeakerId)?.alive) {
+    state.activeSpeakerId = null;
+  }
+  interimText = '';
+  turnHasSpeech = false;
+  mapRound = 'current';mapCursor=null;
+  focusPlayerId = null;
+  save();
+  renderAll();
+  toast(`第 ${state.meeting} 轮开始，直接说话即可自动记录`, 'success');
+}
+
+function startMeeting() {
+  if (state.meetingActive) return;
+  beginMeeting();
+  if (state.settings.scene === 'phone_local') {
+    toast('本机快速记录：未自动开麦。可用键盘听写 / 手动补录，或点麦克风手动开启', 'info', 3800);
+  } else if (!demoRun && speechSupported()) {
+    startMic();
+  }
+}
+
+function endMeeting() {
+  if (!state.meetingActive) return;
+  state.meetingActive = false;
+  state.startedAt = null;
+  state.turnOrder=[];state.activeSpeakerId=null;$('#turnInput').value='';
+  stopMic(true);
+  if (demoRun) stopDemo();
+  save();
+  renderAll();
+  toast(`第 ${state.meeting} 轮已结束，右侧速报已生成`, 'info');
+}
+
+function startMic() {
+  if (demoRun) stopDemo();
+  const r = initRecognition();
+  if (!r) {
+    lastRecordError = '当前浏览器不支持语音识别，请用 Chrome / Edge';
+    toast('当前浏览器不支持语音识别，可用手动补录或「演示一局」', 'warn', 4200);
+    renderRecorder();
+    return;
+  }
+  if (!state.meetingActive) beginMeeting();
+  wantListen = true;
+  lastRecordError = '';
+  try {
+    r.start();
+  } catch (e) {
+    // 已经在识别中
+  }
+  requestWakeLock();
+  renderRecorder();
+}
+
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator) || !wantListen || (wakeLock && !wakeLock.released)) return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if(!wantListen) { await lock.release(); return; }
+    wakeLock = lock;
+  } catch (e) { /* 不支持或被拒绝时忽略 */ }
+}
+
+function releaseWakeLock() {
+  try { if (wakeLock) Promise.resolve(wakeLock.release()).catch(()=>{}); } catch (e) { /* ignore */ }
+  wakeLock = null;
+}
+
+function stopMic(silent = false) {
+  wantListen = false;
+  clearTimeout(restartTimer);
+  clearTimeout(silenceTimer);
+  turnHasSpeech = false;
+  const previous = recog;
+  recog = null;
+  if (previous) { try { previous.abort(); } catch (e) { /* 已结束 */ } }
+  listenActive = false;
+  interimText = '';
+  releaseWakeLock();
+  if (!silent) renderRecorder();
+}
+
+function toggleMic() {
+  if (demoRun) { stopDemo(); return; }
+  if (wantListen) stopMic(); else startMic();
+}
+
+function detectSpeaker(text) {
+  let cleaned = String(text || '');
+  const seatPrefix = cleaned.match(/^\s*(\d{1,2}|[一二三四五六七八九十]+)\s*号\s*[：:，,、]\s*/);
+  if (seatPrefix) {
+    const p = resolveRef(seatPrefix[1]);
+    if (p) return { playerId: p.id, text: cleaned.slice(seatPrefix[0].length).trim() };
+  }
+  const sayPrefix = cleaned.match(/^\s*(\d{1,2})\s*号\s*说\s*[：:，,]?\s*/);
+  if (sayPrefix) {
+    const p = playerBySeat(parseInt(sayPrefix[1], 10));
+    if (p) return { playerId: p.id, text: cleaned.slice(sayPrefix[0].length).trim() };
+  }
+  const named = state.players
+    .filter(p => p.name && p.name.trim())
+    .sort((a, b) => b.name.length - a.name.length);
+  for (const p of named) {
+    const n = p.name.trim();
+    const re = new RegExp(`^\\s*${escRe(n)}\\s*(?:说)?\\s*[：:，,]\\s*`);
+    if (re.test(cleaned)) {
+      return { playerId: p.id, text: cleaned.replace(re, '').trim() };
+    }
+  }
+  const selfId = cleaned.match(/(?:^|[，,。；;])\s*我(?:这边|就?是)?\s*([一二三四五六七八九十]+|\d{1,2})\s*号/);
+  if (selfId) {
+    const p = resolveRef(selfId[1]);
+    if (p) return { playerId: p.id, text: cleaned };
+  }
+  return { playerId: null, text: cleaned };
+}
+
+function commitSpeech(raw, source = 'manual', forcedPlayerId = null, opts = {}) {
+  let text = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  if (text.length > 1000) text = text.slice(0, 1000);
+  const detected = detectSpeaker(text);
+  text = detected.text;
+  const commandInput = source === 'mic' || source === 'manual';
+  if(commandInput && state.settings.autoRoundCmd && /^(?:开始会议|下一轮会议|开会)[。！!\s]*$/.test(text)) {
+    if(!state.meetingActive) beginMeeting();
+    return null;
+  }
+  const passTurn = commandInput && state.settings.autoAdvance && /(?:^|[，,。；;\s])(?:过麦|下一位|切麦|我说完了)[。！!\s]*$/.test(text);
+  if(passTurn) text = text.replace(/(?:^|[，,。；;\s])(?:过麦|下一位|切麦|我说完了)[。！!\s]*$/, '').trim();
+  let playerId;
+  if (forcedPlayerId !== null && forcedPlayerId !== undefined) {
+    playerId = forcedPlayerId;
+  } else if (detected.playerId) {
+    playerId = detected.playerId;
+  } else if (source === 'import') {
+    playerId = null;
+  } else {
+    playerId = state.activeSpeakerId || null;
+  }
+  if (playerId && !playerById(playerId)) playerId = null;
+  if(detected.playerId && commandInput) { state.activeSpeakerId = playerId; clearTimeout(silenceTimer); turnHasSpeech = false; }
+  if(!text) {
+    if(passTurn) { advanceSpeaker(); renderAll(); }
+    return null;
+  }
+
+  if (!state.meetingActive && !demoRun) {
+    beginMeeting();
+  }
+
+  const last = state.speeches[state.speeches.length - 1];
+  if (source === 'mic' && last && last.playerId === playerId && last.text === text && Date.now() - last.ts < 2200) {
+    return null;
+  }
+
+  const speech = {
+    id: uid(),
+    meeting: state.meeting,
+    playerId,
+    text,
+    ts: Date.now(),
+    source,
+    mapId: state.settings.mapId
+  };
+  state.speeches.push(speech);
+  if (state.speeches.length > 2000) state.speeches = state.speeches.slice(-2000);
+
+  if(source==='mic') turnHasSpeech = true;
+  if (passTurn || (state.settings.autoAdvance && source === 'manual' && state.settings.scene === 'phone_local')) {
+    advanceSpeaker();
+  }
+  if (!opts.deferRender) {
+    save();
+    renderAll();
+  }
+  return speech;
+}
+
+function scheduleTurnPause() {
+  clearTimeout(silenceTimer);
+  if(!wantListen || !turnHasSpeech || interimText || !state.settings.autoAdvance || !state.settings.silenceSec) return;
+  const id=state.activeSpeakerId;
+  silenceTimer=setTimeout(()=>{
+    if(!wantListen || interimText || !turnHasSpeech || state.activeSpeakerId!==id) return;
+    advanceSpeaker(); renderRecorder(); renderPlayers(); renderSpeakerStrip();
+  },state.settings.silenceSec*1000);
+}
+
+function assignSpeech(speechId, playerId) {
+  const sp = state.speeches.find(s => s.id === speechId);
+  if (!sp) return;
+  sp.playerId = playerId && playerById(playerId) ? playerId : null;
+  save();
+  renderAll();
+  toast(sp.playerId ? `已归属为 ${displayName(playerById(sp.playerId))}` : '已移入待归属', 'info', 1600);
+}
+
+function deleteSpeech(speechId) {
+  const sp = state.speeches.find(s => s.id === speechId);
+  if (!sp) return;
+  state.speeches = state.speeches.filter(s => s.id !== speechId);
+  save();
+  renderAll();
+  toast('已删除这条发言', 'info', 1500);
+}
+
+function importLines(text) {
+  const lines = String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (!lines.length) { toast('没有可导入的内容', 'warn'); return; }
+  let count = 0;
+  lines.forEach(line => {
+    const sp = commitSpeech(line, 'import', null, { deferRender: true });
+    if (sp) count++;
+  });
+  save();
+  renderAll();
+  toast(`已导入 ${count} 条发言到第 ${state.meeting} 轮`, 'success');
+}
+
+// ==================== 录音区渲染 ====================
+function renderRecorder() {
+  const p = playerById(state.activeSpeakerId);
+  const round=state.meeting+(!state.meetingActive && state.everStarted?1:0);
+  $('#turnSummary').textContent='第 '+round+' 轮顺序 · '+(state.turnOrder.length?speakersInOrder().map(x=>x.seat).join(' → '):p?'按座位轮麦（点此调整）':'待选首位，未报号先记为待归属');
+  $('#activeSpeakerName').textContent = p
+    ? (p.name.trim() ? `${displayName(p)} · ${p.seat}号` : displayName(p))
+    : '未选择';
+  const busy = wantListen || demoRun;
+  const phoneLocal = state.settings.scene === 'phone_local';
+  $('#micBtn').classList.toggle('on', busy);
+  $('#micLabel').textContent = demoRun ? '停止演示' : (wantListen ? '停止自动记录' : (phoneLocal ? '手动开启麦克风' : '开始自动记录'));
+  $('#liveFlag').classList.toggle('on', wantListen);
+
+  const hint = $('#liveHint');
+  const live = $('#liveText');
+  if (interimText) {
+    hint.style.display = 'none';
+    live.innerHTML = esc(interimText) + '<span class="caret"></span>';
+  } else {
+    hint.style.display = 'block';
+    live.innerHTML = '';
+    if (demoRun) {
+      hint.textContent = '演示进行中：示例发言会逐条进入记录，右侧自动更新研判。';
+    } else if (phoneLocal && !wantListen) {
+      hint.textContent = '本机快速记录：用输入法键盘听写或手动补录；开麦可能和游戏语音冲突。' + (state.settings.autoAdvance ? '每记完一条会切下一位。' : '当前已关闭自动切人。');
+    } else if (!speechSupported()) {
+      hint.textContent = '当前浏览器不支持语音识别（建议 Chrome / Edge）。仍可手动补录、整段粘贴，或点「演示一局」体验完整流程。';
+    } else if (wantListen) {
+      hint.textContent = '正在聆听…说完一句会自动落库；识别错人时点一下对应席位即可。';
+    } else {
+      hint.textContent = '同一玩家可连续说多句；句尾说「过麦」切下一位，也可点席位。Steam 耳机语音需要配置系统音频输入，普通麦克风可能只听到你自己。';
+    }
+  }
+
+  const st = $('#recStatus');
+  let text = '', cls = '';
+  if (demoRun) {
+    text = '演示进行中 · 逐条推入示例发言';
+  } else if (wantListen) {
+    text = `正在聆听 · 本局已记录 ${state.speeches.length} 条` + (state.settings.autoAdvance ? ' · 轮麦开' : '');
+    cls = 'rec';
+  } else if (lastRecordError) {
+    text = lastRecordError;
+    cls = 'err';
+  } else if (phoneLocal) {
+    text = '本机快速记录 · 用键盘听写或手动补录';
+  } else if (!speechSupported()) {
+    text = '当前浏览器不支持语音识别 · 可用手动 / 演示';
+    cls = 'err';
+  } else if (state.meetingActive) {
+    text = '本轮进行中 · 录音未开启';
+  } else {
+    text = '待机 · 点击开始后自动转写';
+  }
+  st.textContent = text;
+  st.className = 'rec-status ' + cls;
+  $('#autoAdvance').checked = !!state.settings.autoAdvance;
+  $('#autoRoundCmd').checked = !!state.settings.autoRoundCmd;
+  $('#silenceSec').value = String(state.settings.silenceSec);
+  $('#asrHint').textContent = speechSupported() ? '' : '· 语音识别不可用';
+}
+
+// ==================== 发言解析 ====================
+function buildRefSource() {
+  const tokens = [];
+  state.players.forEach(p => {
+    tokens.push(`${p.seat}号`);
+    if (CN_NUM[p.seat]) tokens.push(`${CN_NUM[p.seat]}号`);
+    const n = (p.name || '').trim();
+    if (n && !/^\d{1,2}号?$/.test(n) && n.length <= 10) tokens.push(n);
+  });
+  const uniq = [...new Set(tokens)].filter(Boolean).sort((a, b) => b.length - a.length);
+  return uniq.map(escRe).join('|');
+}
+
+function resolveRef(token) {
+  const t = String(token || '').trim().replace(/\s+/g, '');
+  if (!t) return null;
+  let m = t.match(/^(\d{1,2})号?$/);
+  if (m) return playerBySeat(parseInt(m[1], 10));
+  m = t.match(/^([一二三四五六七八九十]+)号?$/);
+  if (m) {
+    const seat = CN_NUM.indexOf(m[1]);
+    if (seat > 0) return playerBySeat(seat);
+  }
+  return state.players.find(p => p.name && p.name.trim() === t) || null;
+}
+
+function extractLegacyClaims(text, speakerId, meeting, speechId) {
+  const out = [];
+  if (!speakerId) return out;
+  const refSrc = buildRefSource();
+  if (!refSrc) return out;
+  const locSrc = [...LOCATIONS].sort((a, b) => b.length - a.length).map(escRe).join('|');
+  const roleSrc = [...ROLES].sort((a, b) => b.length - a.length).map(escRe).join('|');
+  const seen = new Set();
+  const push = (c) => {
+    const key = [c.type, c.targetId || '', c.aId || '', c.bId || '', c.role || '', c.loc || '', c.killerId || '', c.victimId || ''].join('|');
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ ...c, speakerId, meeting, speechId });
+  };
+
+  const sentences = String(text || '').split(/[。！？!?；;\n]/).map(s => s.trim()).filter(Boolean);
+
+  sentences.forEach(sentence => {
+    // 否认在一起：捕捉「我没和阿明在一起」「阿明根本没和我在一起」
+    {
+      const re = new RegExp(`(${refSrc}|我|俺)\\s*(?:根本|其实|并)?\\s*(?:没|不|没有)\\s*(?:再)?\\s*(?:和|跟|与)\\s*(${refSrc}|我|俺)\\s*(?:一直|全程)?\\s*(?:在一起|在一块|一起)`, 'g');
+      for (const m of sentence.matchAll(re)) {
+        const mapTok = (tok) => (/^(我|俺)$/.test(tok) ? speakerId : (resolveRef(tok) || {}).id || null);
+        const aId = mapTok(m[1]);
+        const bId = mapTok(m[2]);
+        if (!aId || !bId || aId === bId) continue;
+        push({ type: 'denyTogether', aId, bId, targetId: bId === speakerId ? aId : bId, snippet: sentence });
+      }
+      const re2 = new RegExp(`(?:我|俺)\\s*(?:和|跟|与)\\s*(${refSrc})\\s*(?:根本|其实)?\\s*(?:没|不|没有)\\s*(?:在一起|在一块|一起)`, 'g');
+      for (const m of sentence.matchAll(re2)) {
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) {
+          push({ type: 'denyTogether', aId: speakerId, bId: target.id, targetId: target.id, snippet: sentence });
+        }
+      }
+    }
+
+    // 身份声明
+    {
+      const re = new RegExp(`我(?!不|没)(?:就)?是\\s*(?:一?个)?\\s*(${roleSrc})|我的?身份(?:是|为)?\\s*(?:一?个)?\\s*(${roleSrc})|我拿的?(?:是)?\\s*(${roleSrc})|我选的(?:是)?\\s*(${roleSrc})`, 'g');
+      for (const m of sentence.matchAll(re)) {
+        const role = m[1] || m[2] || m[3] || m[4];
+        if (role) push({ type: 'role', role, snippet: sentence });
+      }
+    }
+
+    // 和某人一起 + 地点
+    {
+      const re = new RegExp(`(?:我|俺|我们)(?:一直|全程|刚才|其实)*\\s*(?:和|跟|与)\\s*(${refSrc})\\s*(?:一直|全程)?\\s*(?:在|待在|守在)\\s*(${locSrc})`, 'g');
+      for (const m of sentence.matchAll(re)) {
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) {
+          push({ type: 'together', targetId: target.id, snippet: sentence });
+          push({ type: 'selfLoc', loc: m[2], snippet: sentence });
+        }
+      }
+    }
+
+    // 和某人在一起
+    {
+      const re = new RegExp(`(?:我|俺|我们)(?:一直|全程|刚刚|刚才|其实|都)*\\s*(?:和|跟|与)\\s*(${refSrc})\\s*(?:一直|全程|刚才)?\\s*(?:在一起|在一块|一起)`, 'g');
+      for (const m of sentence.matchAll(re)) {
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) push({ type: 'together', targetId: target.id, snippet: sentence });
+      }
+      const re2 = new RegExp(`(${refSrc})\\s*(?:和|跟|与)\\s*(?:我|俺)\\s*(?:一直|全程)?\\s*(?:在一起|在一块|一起)`, 'g');
+      for (const m of sentence.matchAll(re2)) {
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) push({ type: 'together', targetId: target.id, snippet: sentence });
+      }
+    }
+
+    // 自身位置
+    {
+      const re = new RegExp(`(?:我|俺|我们)(?:一直|刚才|刚刚|全程|其实|现在)*\\s*(?:在|待在|守在|蹲在|去了|到了|到)\\s*(${locSrc})`, 'g');
+      for (const m of sentence.matchAll(re)) {
+        push({ type: 'selfLoc', loc: m[1], snippet: sentence });
+      }
+    }
+
+    // 目击某人在某地
+    {
+      const re = new RegExp(`(?:看到|看见|撞见|发现|瞄到)\\s*(?:了)?\\s*(${refSrc})\\s*(?:在|往|从|去了|跑到|躲在)\\s*(${locSrc})`, 'g');
+      for (const m of sentence.matchAll(re)) {
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) push({ type: 'sawAt', targetId: target.id, loc: m[2], snippet: sentence });
+      }
+    }
+
+    // 钻管道
+    {
+      const re = new RegExp(`(${refSrc})\\s*[^。！？!?，,]{0,6}?(?:从|钻|进|出|爬)[^。！？!?，,]{0,3}?(?:管道|通风口|通风管|通风井|井)`, 'g');
+      for (const m of sentence.matchAll(re)) {
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) {
+          push({ type: 'vent', targetId: target.id, speculative: /可能|好像|应该|估计|怀疑|感觉|似乎/.test(sentence), snippet: sentence });
+        }
+      }
+    }
+
+    // 刀人：被动 → 把字句 → 普通句
+    {
+      let matched = false;
+      const passive = new RegExp(`(${refSrc})\\s*被\\s*(${refSrc})\\s*(?:给)?\\s*(?:刀|杀|击杀|干掉|捅|拍|吃)`, 'g');
+      for (const m of sentence.matchAll(passive)) {
+        const victim = resolveRef(m[1]);
+        const killer = resolveRef(m[2]);
+        if (killer && victim && killer.id !== victim.id) {
+          push({ type: 'kill', killerId: killer.id, victimId: victim.id, speculative: /可能|好像|应该|估计|怀疑|感觉|似乎/.test(sentence), snippet: sentence });
+          matched = true;
+        }
+      }
+      if (!matched) {
+        const ba = new RegExp(`(${refSrc})\\s*(?:把|将)\\s*(${refSrc})\\s*(?:给)?\\s*(?:刀了|刀死|杀了|杀死|击杀了|击杀|干掉了|干掉|捅了|拍了|吃了)`, 'g');
+        for (const m of sentence.matchAll(ba)) {
+          const killer = resolveRef(m[1]);
+          const victim = resolveRef(m[2]);
+          if (killer && victim && killer.id !== victim.id) {
+            push({ type: 'kill', killerId: killer.id, victimId: victim.id, speculative: /可能|好像|应该|估计|怀疑|感觉|似乎/.test(sentence), snippet: sentence });
+            matched = true;
+          }
+        }
+      }
+      if (!matched) {
+        const re = new RegExp(`(${refSrc})\\s*(?:直接|已经)?\\s*(?:刀了|刀死|杀了|杀死|击杀了|击杀|干掉了|干掉|捅了|拍了|吃了)\\s*(${refSrc})?`, 'g');
+        for (const m of sentence.matchAll(re)) {
+          const killer = resolveRef(m[1]);
+          if (!killer) continue;
+          const victim = m[2] ? resolveRef(m[2]) : null;
+          push({ type: 'kill', killerId: killer.id, victimId: victim ? victim.id : null, speculative: /可能|好像|应该|估计|怀疑|感觉|似乎/.test(sentence), snippet: sentence });
+        }
+      }
+    }
+
+    // 指控
+    {
+      const direct = new RegExp(`(?:怀疑|票|投|出|归票|抗推)\\s*(?:给|掉|出去|死)?\\s*(${refSrc})`, 'g');
+      for (const m of sentence.matchAll(direct)) {
+        const before = sentence.slice(Math.max(0, m.index - 2), m.index);
+        if (/不|没/.test(before)) continue;
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
+      }
+      const beWolf = new RegExp(`(${refSrc})[^。！？!?]{0,10}?(?:是|就是|肯定是|应该是)\\s*(?:鸭子|狼|杀手|刺客|坏人|内鬼|刀手)`, 'g');
+      for (const m of sentence.matchAll(beWolf)) {
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
+      }
+      const sus = new RegExp(`(${refSrc})[^。！？!?]{0,6}?(?:有问题|可疑|不干净|像狼|不对劲)`, 'g');
+      for (const m of sentence.matchAll(sus)) {
+        const target = resolveRef(m[1]);
+        if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
+      }
+    }
+
+    // 尸体 / 独处 / 自证
+    if (/尸体|倒地|死了|挂了/.test(sentence)) {
+      const loc = LOCATIONS.slice().sort((a, b) => b.length - a.length).find(l => sentence.includes(l)) || null;
+      push({ type: 'body', loc, snippet: sentence });
+    }
+    if (/独自|一个人|单独行动|自己一个/.test(sentence)) {
+      push({ type: 'alone', snippet: sentence });
+    }
+    if (/(?:我|俺)(?:不是|没)(?:鸭子|狼|杀手|坏人|内鬼)|别冤枉|不是我/.test(sentence)) {
+      push({ type: 'defend', snippet: sentence });
+    }
+  });
+
+  return out;
+}
+
+function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.mapId) {
+  if(!speakerId) return [];
+  const entries=locationEntries(mapId);
+  const locationTokens=entries.flatMap(e=>[e.name,...e.aliases]).sort((a,b)=>b.length-a.length);
+  const canonLoc=v=>entries.find(e=>[e.name,...e.aliases].some(x=>x.toLowerCase()===v.toLowerCase()))?.name || v;
+  const roleTokens=roleNames().flatMap(r=>[r,...(ROLE_ALIASES[r]||[])]).sort((a,b)=>b.length-a.length);
+  const roleSrc=roleTokens.map(escRe).join('|');
+  const locSrc=locationTokens.map(escRe).join('|');
+  const refSrc=buildRefSource();
+  const result=[];
+  const seen=new Set();
+  let selfContext=false;
+  for(const [clauseIndex,clause] of String(text).split(/[，,。！？!?；;\n]/).map(x=>x.trim()).filter(Boolean).entries()) {
+    // 引用、假设和反问不当作肯定声明。
+    const reported=/^(?:他说|她说|\S{1,12}说我|听说|如果|假如|假设)|[“”「」"]/.test(clause);
+    const uncertain=/可能|好像|似乎|也许|应该|难道|是不是|是否|还是/.test(clause);
+    const negative=/没(?:有)?|不是|并非|不在|不曾|别|不要/.test(clause);
+    const timeKey=/整轮|全程|一直/.test(clause)?'整轮':/报警(?:的)?时(?:候)?|报尸(?:的)?时(?:候)?/.test(clause)?'报警时':/开会前/.test(clause)?'开会前':'';
+    const add=c=>{
+      const key=[c.type,c.role,c.loc,c.targetId,c.killerId,c.victimId,timeKey,c.loc?clauseIndex:''].join('|');
+      if(seen.has(key))return;seen.add(key);
+      result.push({...c,speakerId,meeting,speechId,mapId,timeKey,snippet:clause});
+    };
+    if(reported) continue;
+    const legacy=extractLegacyClaims(clause,speakerId,meeting,speechId);
+    for(const c of legacy) {
+      if(c.type==='selfLoc' && !negative && !uncertain) { add({...c,loc:canonLoc(c.loc)});selfContext=true;continue; }
+      if(['role','selfLoc','sawAt'].includes(c.type)) continue;
+      if(negative && !['denyTogether','defend'].includes(c.type)) continue;
+      if(uncertain && ['together','kill','vent'].includes(c.type)) c.speculative=true;
+      add(c);
+    }
+    if(!uncertain) {
+      const roleRe=new RegExp(`(?:我是|我就是|我的?身份(?:是|为)?|我(?:的)?职业(?:是|为)?|我拿的是|我玩的是|我这边是|I am|I'm)\\s*(?:一个|the |a )?\\s*(${roleSrc})(?![A-Za-z])`,'gi');
+      if(!negative) for(const m of clause.matchAll(roleRe)) add({type:'role',role:canonicalRole(m[1])});
+      const deny=new RegExp(`(?:我不是|我并非|I'm not|I am not)\\s*(${roleSrc})(?![A-Za-z])`,'gi');
+      for(const m of clause.matchAll(deny)) add({type:'roleDeny',role:canonicalRole(m[1])});
+    }
+    if(negative || uncertain) continue;
+    // 路线按文字顺序保留；多个位置本身不增加嫌疑。
+    const selfRe=new RegExp(`(?:我(?:们|和[^，。]{1,12})?(?:整轮|全程|一直|刚才|刚刚|现在|当时|都|就|先|后来|报警时|开会前)*\\s*(?:在|到了|去了|到|从|待在|守在)|I(?: am|'m| was)? (?:in|at))\\s*(${locSrc})`,'gi');
+    let own=false,routeTail=clause;
+    for(const m of clause.matchAll(selfRe)) {add({type:'selfLoc',loc:canonLoc(m[1])});own=true;selfContext=true;routeTail=clause.slice(m.index+m[0].length);}
+    if(selfContext) {
+      const route=new RegExp(`^\\s*(?:然后|后来|之后|再|最后|接着)?(?:又|回)?(?:去了|到了|到|去|在)\\s*(${locSrc})`,'i');
+      const m=routeTail.match(route);
+      if(m)add({type:'selfLoc',loc:canonLoc(m[1])});
+    }
+    const sight=new RegExp(`(?:看到|看见|撞见|发现)\\s*(?:了)?\\s*(${refSrc})\\s*(?:当时|刚才|正在)?\\s*(?:在|去了|到了|从)\\s*(${locSrc})`,'gi');
+    for(const m of clause.matchAll(sight)) {const p=resolveRef(m[1]);if(p && p.id!==speakerId)add({type:'sawAt',targetId:p.id,loc:canonLoc(m[2])});}
+    if(!result.some(c=>c.speechId===speechId && c.snippet===clause && c.type==='sawAt')) {
+      const other=new RegExp(`(?:看到|看见|撞见|发现)\\s*(?:了)?\\s*(${refSrc})\\s*在([\\u4e00-\\u9fffA-Za-z]{2,16}?)(?=做任务|做|待着|呆着|呢|$)`,'g');
+      for(const m of clause.matchAll(other)){const p=resolveRef(m[1]);if(p && p.id!==speakerId && !/一起|哪里|这边|那边/.test(m[2]))add({type:'sawAt',targetId:p.id,loc:canonLoc(m[2]),unmapped:true});}
+    }
+    if(!own) {
+      const unknown=clause.match(/(?:我(?:整轮|全程|一直|现在|刚才|都)*在)([\u4e00-\u9fffA-Za-z]{2,16}?)(?=做任务|做|待着|呆着|呢|$)/);
+      if(unknown && !/一起|哪里|这边|那边/.test(unknown[1])) {add({type:'selfLoc',loc:canonLoc(unknown[1]),unmapped:true});selfContext=true;}
+    }
+    const selfKill=new RegExp(`我\\s*(?:把\\s*)?(${refSrc})?\\s*(?:刀了|杀了|刀死|击杀了)\\s*(${refSrc})?`,'g');
+    for(const m of clause.matchAll(selfKill)) add({type:'kill',killerId:speakerId,victimId:resolveRef(m[1]||m[2])?.id||null,speculative:false});
+  }
+  return result;
+}
+
+// ==================== 研判引擎 ====================
+function analyzeAll() {
+  const result = emptyAnalysis();
+  const nameOf = (id) => {
+    const p = playerById(id);
+    return p ? displayName(p) : '未知';
+  };
+
+  const claims = [];
+  const claimsBySpeech = new Map();
+  state.speeches.forEach(sp => {
+    const list = extractClaims(sp.text, sp.playerId, sp.meeting, sp.id, sp.mapId || state.settings.mapId);
+    claimsBySpeech.set(sp.id, list);
+    claims.push(...list);
+  });
+  result.claims = claims;
+  result.claimsBySpeech = claimsBySpeech;
+
+  const scores = new Map(state.players.map(p => [p.id, 0]));
+  const reasons = new Map(state.players.map(p => [p.id, []]));
+  const evidence = [];
+  const seenEv = new Set();
+
+  const addScore = (id, pts, reason) => {
+    if (!id) return;
+    scores.set(id, (scores.get(id) || 0) + pts);
+    if (reason) {
+      const arr = reasons.get(id) || [];
+      if (!arr.includes(reason)) arr.push(reason);
+      reasons.set(id, arr);
+    }
+  };
+
+  const addEv = ({ key, type, title, detail, severity = 'medium', playerIds = [], quotes = [], meeting = null }) => {
+    const identity = key || `${type}:${title}:${playerIds.join('-')}`;
+    if (seenEv.has(identity)) return;
+    seenEv.add(identity);
+    evidence.push({
+      id: identity,
+      type,
+      title,
+      detail,
+      severity,
+      playerIds: [...new Set(playerIds.filter(Boolean))],
+      quotes: quotes.filter(Boolean),
+      meeting: meeting ?? (quotes[0] ? quotes[0].meeting : null)
+    });
+  };
+
+  const quote = (c) => ({
+    speakerId: c.speakerId,
+    text: c.snippet,
+    meeting: c.meeting,
+    speechId: c.speechId
+  });
+
+  const byType = (t) => {
+    const seen = new Set();
+    return claims.filter(c=>{
+      if(c.type!==t) return false;
+      if(!['kill','vent','denyTogether'].includes(t)) return true;
+      const key=[c.meeting,c.mapId,c.speakerId,c.targetId,c.killerId,c.victimId,c.aId,c.bId].join('|');
+      if(seen.has(key))return false;seen.add(key);return true;
+    });
+  };
+  const roleClaims = byType('role');
+  const togetherClaims = byType('together');
+  const denials = byType('denyTogether');
+  const selfLocs = byType('selfLoc');
+  const sawAts = byType('sawAt');
+  const kills = byType('kill');
+  const vents = byType('vent');
+  const accuses = byType('accuse');
+
+  // 1. 身份改口
+  const rolesByPlayer = new Map();
+  roleClaims.forEach(c => {
+    if (!rolesByPlayer.has(c.speakerId)) rolesByPlayer.set(c.speakerId, new Map());
+    rolesByPlayer.get(c.speakerId).set(c.role, c);
+  });
+  rolesByPlayer.forEach((map, pid) => {
+    const specific = [...map.keys()].filter(r => !GENERIC_ROLES.includes(r));
+    if (specific.length < 2) return;
+    addScore(pid, 24, `身份说法不一致：${specific.join(' / ')}`);
+    addEv({
+      key: `roleswitch:${pid}:${specific.join('|')}`,
+      type: '身份改口',
+      severity: 'high',
+      title: `${nameOf(pid)} 前后身份说法不一致`,
+      detail: `先后自称「${specific.join('」「')}」。请核对是否口误、纠正或特殊模式；自报不等于已证实。`,
+      playerIds: [pid],
+      quotes: specific.map(r => quote(map.get(r))),
+      meeting: Math.max(...specific.map(r=>map.get(r).meeting))
+    });
+  });
+  byType('roleDeny').forEach(d=>{
+    const old=roleClaims.find(c=>c.speakerId===d.speakerId && c.role===d.role);
+    if(!old)return;
+    addScore(d.speakerId,18,`否认曾自报身份：${d.role}`);
+    addEv({key:`roledeny:${d.speakerId}:${d.role}`,type:'身份改口',severity:'high',title:`${nameOf(d.speakerId)} 对「${d.role}」的声明与否认不一致`,detail:'保留双方原话，请核对是否主动纠正。',playerIds:[d.speakerId],quotes:[quote(old),quote(d)],meeting:Math.max(old.meeting,d.meeting)});
+  });
+
+  // 2. 身份撞车
+  const roleClaimers = new Map();
+  roleClaims.forEach(c => {
+    if (GENERIC_ROLES.includes(c.role)) return;
+    if (!roleClaimers.has(c.role)) roleClaimers.set(c.role, new Map());
+    roleClaimers.get(c.role).set(c.speakerId, c);
+  });
+  roleClaimers.forEach((map, role) => {
+    if (map.size < 2) return;
+    const ids = [...map.keys()];
+    ids.forEach(pid => {
+      const others = ids.filter(x => x !== pid).map(nameOf);
+      addScore(pid, 12, `与 ${others.join('、')} 同时声称「${role}」`);
+    });
+    addEv({
+      key: `roleclash:${role}`,
+      type: '身份撞车',
+      severity: 'high',
+      title: `多人声称同一身份「${role}」`,
+      detail: `${ids.map(nameOf).join('、')} 都声称自己是${role}。请核对房间模式和职业数量设置，不能仅凭撞身份确定谁在说谎。`,
+      playerIds: ids,
+      quotes: ids.map(id => quote(map.get(id))),
+      meeting: Math.max(...ids.map(id => map.get(id).meeting))
+    });
+  });
+
+  // 多人结伴本身不构成互斥事实。
+  // 4. 同一轮自述多个位置
+  const locsByPlayer = new Map();
+  selfLocs.forEach(c => {
+    const key = `${c.speakerId}|${c.meeting}|${c.mapId}`;
+    if (!locsByPlayer.has(key)) locsByPlayer.set(key, []);
+    locsByPlayer.get(key).push(c);
+  });
+  locsByPlayer.forEach(list => {
+    list = list.filter(c=>c.timeKey==='整轮');
+    if(!list.length) return;
+    const pid = list[0].speakerId;
+    const locs = [...new Set(list.map(c => c.loc))];
+    if (locs.length < 2) return;
+    addScore(pid, 12, `同一轮提到自己在 ${locs.join(' / ')}`);
+    addEv({
+      key: `locconflict:${pid}:${list[0].meeting}:${locs.sort().join('|')}`,
+      type: '位置矛盾',
+      severity: 'medium',
+      title: `${nameOf(pid)} 声称整轮待在不同位置`,
+      detail: `整轮位置说法为 ${locs.join('、')}；普通移动不会触发此标记，请核对原话。`,
+      playerIds: [pid],
+      quotes: list.map(quote),
+      meeting: list[0].meeting
+    });
+  });
+
+  // 5. 担保被否认
+  denials.forEach(d => {
+    const related = togetherClaims.filter(c =>
+      c.meeting === d.meeting &&
+      ((c.speakerId === d.aId && c.targetId === d.bId) || (c.speakerId === d.bId && c.targetId === d.aId))
+    );
+    if (!related.length) return;
+    related.forEach(c => {
+      if(c.speakerId===d.speakerId) return;
+      const claimer = c.speakerId;
+      const other = claimer === d.aId ? d.bId : d.aId;
+      addScore(claimer, 18, `称和 ${nameOf(other)} 在一起，但被否认`);
+      addEv({
+        key: `denied:${[claimer, other].sort().join('-')}:${d.meeting}`,
+        type: '担保被否认',
+        severity: 'high',
+        title: `${nameOf(other)} 否认与 ${nameOf(claimer)} 在一起`,
+        detail: `第 ${d.meeting} 轮关于两人是否在一起的说法不一致，请先核对时间段与转写准确性。`,
+        playerIds: [claimer, other],
+        quotes: [quote(c), quote(d)],
+        meeting: d.meeting
+      });
+    });
+  });
+
+  // 6. 单方担保 / 互相印证
+  const pairSeen = new Set();
+  togetherClaims.forEach(c => {
+    const a = c.speakerId, b = c.targetId;
+    if (!a || !b) return;
+    const pairKey = [a, b].sort().join('-') + '|' + c.meeting;
+    if (pairSeen.has(pairKey)) return;
+    pairSeen.add(pairKey);
+    const mutual = togetherClaims.some(x =>
+      x.meeting === c.meeting && x.speakerId === b && x.targetId === a
+    );
+    const denied = denials.some(d =>
+      d.meeting === c.meeting && [d.aId, d.bId].sort().join('-') === [a, b].sort().join('-')
+    );
+    if (denied) return;
+    if (mutual) {
+      addScore(a, -6, `与 ${nameOf(b)} 互相担保（降低嫌疑）`);
+      addScore(b, -6, `与 ${nameOf(a)} 互相担保（降低嫌疑）`);
+      return;
+    }
+    const bMentionsA = claims.some(x =>
+      x.meeting === c.meeting && x.speakerId === b &&
+      (x.targetId === a || x.killerId === a || x.victimId === a || x.aId === a || x.bId === a)
+    );
+    if (bMentionsA) return;
+    addScore(a, 6, `只有自己说和 ${nameOf(b)} 在一起`);
+    addEv({
+      key: `onealibi:${a}-${b}:${c.meeting}`,
+      type: '单方担保',
+      severity: 'low',
+      title: `${nameOf(a)} 单方面说和 ${nameOf(b)} 在一起`,
+      detail: `${nameOf(b)} 在第 ${c.meeting} 轮没有提到过 ${nameOf(a)}，担保没有佐证。`,
+      playerIds: [a, b],
+      quotes: [quote(c)],
+      meeting: c.meeting
+    });
+  });
+
+  // 7. 目击位置与自述冲突
+  sawAts.forEach(s => {
+    const own = selfLocs.filter(l => l.speakerId === s.targetId && l.meeting === s.meeting && l.mapId === s.mapId &&
+      (l.timeKey==='整轮' || (s.timeKey && s.timeKey===l.timeKey)));
+    if (!own.length) return;
+    if (own.some(l => l.loc === s.loc)) return;
+    addScore(s.targetId, 8, `${nameOf(s.speakerId)} 看到其在${s.loc}，与自述位置不一致`);
+    addEv({
+      key: `sawconflict:${s.speechId}:${s.targetId}`,
+      type: '目击冲突',
+      severity: 'medium',
+      title: `${nameOf(s.targetId)} 的位置说法对不上`,
+      detail: `${nameOf(s.speakerId)} 说看到其在${s.loc}，但本人说自己在${[...new Set(own.map(l => l.loc))].join('、')}。`,
+      playerIds: [s.speakerId, s.targetId],
+      quotes: [quote(s), quote(own[0])],
+      meeting: s.meeting
+    });
+  });
+
+  // 8. 刀人指认
+  kills.forEach(k => {
+    const victim = k.victimId ? playerById(k.victimId) : null;
+    const abilityClaim = roleClaims.some(c=>c.speakerId===k.killerId && ['警长','正义使者','复仇者','士兵','说客','恶魔猎手'].includes(c.role));
+    const pts = abilityClaim ? 4 : (k.speculative ? 8 : 16);
+    addScore(k.killerId, pts, `${nameOf(k.speakerId)} 指认其刀了${victim ? nameOf(victim.id) : '人'}`);
+    addEv({
+      key: `kill:${k.speechId}:${k.killerId}:${k.victimId || ''}`,
+      type: '刀人指认',
+      severity: 'high',
+      title: `${nameOf(k.speakerId)} 指认 ${nameOf(k.killerId)} 刀了 ${victim ? nameOf(victim.id) : '人'}`,
+      detail: abilityClaim ? '该玩家自报了可击杀职业，需核实身份；击杀本身不等于鸭子。' : '口述指认尚未验证，需核对职业能力和其他目击。',
+      playerIds: [k.killerId, k.speakerId, k.victimId],
+      quotes: [quote(k)],
+      meeting: k.meeting
+    });
+    if (!victim) return;
+    const alibis = togetherClaims.filter(c =>
+      c.meeting === k.meeting && (c.speakerId === k.killerId || c.targetId === k.killerId)
+    );
+    if (!alibis.length) return;
+    const partners = [...new Set(alibis.map(c => c.speakerId === k.killerId ? c.targetId : c.speakerId))]
+      .filter(id => id && id !== k.killerId && id !== k.speakerId);
+    if (!partners.length) return;
+    addScore(k.killerId, 6, `被指认刀人，但有与 ${partners.map(nameOf).join('、')} 在一起的担保`);
+    addScore(k.speakerId, 8, `刀人指认与 ${nameOf(k.killerId)} 的担保说法冲突`);
+    addEv({
+      key: `killalibi:${k.speechId}`,
+      type: '刀人与担保冲突',
+      severity: 'medium',
+      title: `刀人指认与不在场担保冲突`,
+      detail: `${nameOf(k.speakerId)} 说 ${nameOf(k.killerId)} 刀了 ${nameOf(victim.id)}；但有人称当时和 ${nameOf(k.killerId)} 在一起。两种说法只能有一个成立。`,
+      playerIds: [k.killerId, k.speakerId, ...partners],
+      quotes: [quote(k), quote(alibis[0])],
+      meeting: k.meeting
+    });
+  });
+
+  // 9. 管道指认
+  vents.forEach(v => {
+    const engineer = roleClaims.some(c=>c.speakerId===v.targetId && c.role==='工程师');
+    const pts = engineer ? 0 : (v.speculative ? 3 : 6);
+    addScore(v.targetId, pts, `${nameOf(v.speakerId)} 指认其钻管道`);
+    addEv({
+      key: `vent:${v.speechId}:${v.targetId}`,
+      type: '管道指认',
+      severity: 'low',
+      title: `${nameOf(v.speakerId)} 指认 ${nameOf(v.targetId)} 钻管道`,
+      detail: engineer ? '该玩家自报工程师：职业可使用管道，此条不增加嫌疑，仍需核实身份。' : '工程师等职业也可能使用管道，单凭此行为不能判断阵营。',
+      playerIds: [v.targetId, v.speakerId],
+      quotes: [quote(v)],
+      meeting: v.meeting
+    });
+  });
+
+  // 10. 指控网络
+  const accusersByTarget = new Map();
+  accuses.forEach(a => {
+    if (!accusersByTarget.has(a.targetId)) accusersByTarget.set(a.targetId, new Map());
+    accusersByTarget.get(a.targetId).set(a.speakerId, a);
+  });
+  accusersByTarget.forEach((map, targetId) => {
+    const n = map.size;
+    if (!n) return;
+    addScore(targetId, Math.min(28, n * 7), `${n} 人指认 / 怀疑`);
+    if (n >= 2) {
+      addEv({
+        key: `multiaccuse:${targetId}:${[...map.keys()].sort().join('-')}`,
+        type: '多人指认',
+        severity: 'medium',
+        title: `${nameOf(targetId)} 被 ${n} 人指认`,
+        detail: '多人同时怀疑同一目标，值得优先听其辩解。',
+        playerIds: [targetId, ...map.keys()],
+        quotes: [...map.values()].map(quote),
+        meeting: Math.max(...[...map.values()].map(c => c.meeting))
+      });
+    }
+  });
+  accusersByTarget.forEach((map, targetId) => {
+    map.forEach((c, speakerId) => {
+      const back = accusersByTarget.get(speakerId);
+      if (!back || !back.has(targetId)) return;
+      const pair = [targetId, speakerId].sort().join('-');
+      const key = `mutual:${pair}:${c.meeting}`;
+      if (seenEv.has(key)) return;
+      addScore(targetId, 6, `与 ${nameOf(speakerId)} 互相指认`);
+      addScore(speakerId, 6, `与 ${nameOf(targetId)} 互相指认`);
+      addEv({
+        key,
+        type: '互相指控',
+        severity: 'medium',
+        title: `${nameOf(targetId)} 与 ${nameOf(speakerId)} 互指`,
+        detail: '双方互相指认，不能据此判定哪一方说谎，建议结合原话与票型判断。',
+        playerIds: [targetId, speakerId],
+        quotes: [quote(c), quote(back.get(targetId))],
+        meeting: c.meeting
+      });
+    });
+  });
+
+  // 未发言可能是漏录，不用于判断阵营。
+  // 收尾：限制分数
+  const finalScores = new Map();
+  state.players.forEach(p => finalScores.set(p.id, clamp(scores.get(p.id) || 0, 0, 100)));
+
+  // 投票建议
+  const ranked = alivePlayers()
+    .map(p => ({ p, score: finalScores.get(p.id) || 0 }))
+    .sort((a, b) => b.score - a.score);
+  const top = ranked[0];
+  const second = ranked[1];
+  let vote = {
+    playerId: null,
+    label: '暂不投票',
+    detail: '本轮可核对的冲突不足，建议听下一轮，或让信息最少的玩家先发言。'
+  };
+  if (top && top.score >= 12) {
+    const gap = top.score - (second ? second.score : 0);
+    const why = (reasons.get(top.p.id) || []).filter(r => !r.includes('降低嫌疑')).slice(0, 2).join('；');
+    if (gap < 8) {
+      vote = { playerId:null,label:'暂不投票',detail:'领先玩家疑点接近，先核对双方原话，避免按席位顺序定票。' };
+    } else if (top.score >= 55 || (top.score >= 40 && gap >= 10)) {
+      vote = { playerId: top.p.id, label: '建议投', detail: `${tierLabel(top.score)}：${why}` };
+    } else if (top.score >= 30) {
+      vote = { playerId: top.p.id, label: '倾向投', detail: `疑点最多：${why}` };
+    } else {
+      vote = {
+        playerId: null,
+        label: '暂不投票',
+        detail: `${nameOf(top.p.id)} 有少量疑点（${top.score} 分），但证据不足以定票。`
+      };
+    }
+  }
+
+  const sevRank = { high: 3, medium: 2, low: 1 };
+  evidence.sort((a, b) =>
+    (b.meeting || 0) - (a.meeting || 0) ||
+    sevRank[b.severity] - sevRank[a.severity] ||
+    a.title.localeCompare(b.title)
+  );
+
+  const currentSpeeches = state.speeches.filter(s => s.meeting === state.meeting);
+  result.stats = {
+    currentCount: currentSpeeches.length,
+    speakingIds: [...new Set(currentSpeeches.map(s => s.playerId).filter(Boolean))],
+    unassigned: currentSpeeches.filter(s => !s.playerId).length,
+    silentNow: alivePlayers().filter(p => !currentSpeeches.some(s => s.playerId === p.id)).map(p => p.id),
+    dead: state.players.filter(p => !p.alive).map(p => p.id),
+    completedMeetings: completedMeetingNumbers()
+  };
+  result.evidence = evidence;
+  result.scores = finalScores;
+  result.reasons = reasons;
+  result.vote = vote;
+  result.ranked = ranked;
+  return result;
+}
+
+// ==================== 渲染 ====================
+let lastAnalysisAt = 0;
+let lastBriefText = '';
+
+function renderAll() {
+  analysis = analyzeAll();
+  lastAnalysisAt = Date.now();
+  renderHeader();
+  renderPlayers();
+  renderSpeakerStrip();
+  renderSpeeches();
+  renderSuspicion();
+  renderEvidence();
+  renderBrief();
+  renderRecorder();
+  renderSceneHint();
+  renderMap();
+  renderRoles();
+}
+
+function renderHeader() {
+  $('#meetingBadge').textContent = `第 ${state.meeting} 轮`;
+  const alive = alivePlayers().length;
+  $('#matchMeta').textContent = `${state.players.length} 人局 · 存活 ${alive}`;
+  $('#aliveBadge').textContent = `${alive} 存活`;
+  if ($('#tabAlive')) $('#tabAlive').textContent = String(alive);
+  $('#headerDot').className = 'dot' + (state.meetingActive ? ' on' : '');
+  $('#timerChip').textContent = state.meetingActive ? fmtDur(Date.now() - (state.startedAt || Date.now())) : '—';
+  const startBtn = $('#startMeetingBtn');
+  startBtn.disabled = state.meetingActive;
+  startBtn.textContent = state.meetingActive
+    ? '本轮进行中'
+    : (state.everStarted ? `开始第 ${state.meeting + 1} 轮` : '开始本轮');
+  $('#endMeetingBtn').disabled = !state.meetingActive;
+  const pc = $('#playerCount');
+  if (pc && pc.options.length) pc.value = String(state.players.length);
+}
+
+function renderPlayers() {
+  const wrap = $('#playersGrid');
+  const claimed = new Map();
+  analysis.claims.forEach(c => {
+    if (c.type !== 'role') return;
+    const p = playerById(c.speakerId);
+    if (!p) return;
+    if (!claimed.has(c.speakerId)) claimed.set(c.speakerId, []);
+    claimed.get(c.speakerId).push(c.role);
+  });
+
+  wrap.innerHTML = state.players.map(p => {
+    const isActive = p.id === state.activeSpeakerId;
+    const roles = claimed.get(p.id) || [];
+    const roleConflict = analysis.evidence.some(e=>['身份改口','身份撞车'].includes(e.type) && e.playerIds.includes(p.id));
+    const score = analysis.scores.get(p.id) || 0;
+    const tier = tierOf(score);
+    const name = p.name.trim() || `${p.seat}号`;
+    return `
+      <div class="player ${isActive ? 'active' : ''} ${p.alive ? '' : 'dead'}" data-player="${p.id}" style="--player-color:${p.color}">
+        <div class="p-seat">${p.seat}</div>
+        <div class="p-main">
+          <div class="p-line">
+            <span class="p-name" title="${esc(p.name || '双击改名')}">${esc(name)}</span>
+            ${p.name.trim() ? `<span class="p-seatnum">${p.seat}号</span>` : ''}
+            ${roles.length ? `<span class="p-claim" title="${esc(roles.join(' → '))}">自称 ${esc(roles[roles.length-1])}${roleConflict ? ' · 待核对' : ''}</span>` : ''}
+          </div>
+        </div>
+        ${score > 0 ? `<span class="p-score ${tier}" title="说谎嫌疑分">${score}</span>` : ''}
+        <button class="role-marker" data-role-player="${p.id}" aria-label="标记${esc(displayName(p))}职业">职业</button>
+        <button class="p-status" data-alive="${p.id}" title="${p.alive ? '点击标记出局' : '点击标记存活'}" aria-label="切换存活"></button>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderRoles() {
+  $('#roleBoard').innerHTML=state.players.map(p=>{
+    const claims=analysis.claims.filter(c=>c.speakerId===p.id && ['role','roleDeny'].includes(c.type));
+    const notes=state.roleNotes.filter(n=>n.playerId===p.id);
+    const conflicts=analysis.evidence.filter(e=>['身份改口','身份撞车'].includes(e.type) && e.playerIds.includes(p.id));
+    return `<div class="role-record ${conflicts.length?'conflicted':''}"><b>${esc(displayName(p))}</b> ${conflicts.length?'<span class="tag warn">身份待核对</span>':''}
+      ${claims.length?claims.map(c=>`<div><button data-goto="${c.speechId}">第${c.meeting}轮 · ${c.type==='roleDeny'?'否认':'自报'} ${esc(c.role)} ↗</button></div>`).join(''):'<small>尚未自报身份</small>'}
+      ${notes.map(n=>`<small>手动笔记：${esc(n.role)} · 第${n.meeting}轮 <button data-note-delete="${n.id}" aria-label="删除职业笔记">删除</button></small>`).join('')}
+      ${conflicts.map(e=>`<small>${esc(e.title)}</small>`).join('')}
+    </div>`;
+  }).join('');
+}
+
+function openRoleModal(id) {
+  $('#rolePlayer').innerHTML=state.players.map(p=>`<option value="${p.id}">${esc(displayName(p))}${p.name?' · '+p.seat+'号':''}</option>`).join('');
+  $('#rolePlayer').value=id;
+  $('#roleInput').value=state.roleNotes.find(n=>n.playerId===id)?.role||'';
+  $('#roleOptions').innerHTML=roleNames().map(r=>`<option value="${esc(r)}">${esc((ROLE_ALIASES[r]||[]).join(' / '))}</option>`).join('');
+  openModal('roleModal');
+}
+
+function locationClaims() {
+  const round=mapRound==='current'?state.meeting:Number(mapRound);
+  return analysis.claims.filter(c=>['selfLoc','sawAt'].includes(c.type) && c.mapId===state.settings.mapId &&
+    (mapRound==='all' || c.meeting===round) && (!mapPlayer || (c.type==='selfLoc'?c.speakerId:c.targetId)===mapPlayer) &&
+    (mapSource==='all' || c.type===mapSource));
+}
+// 回放位置按提取顺序截取；未知地点断开轨迹，跨轮与目击不混接。
+function mapTracking(claims, cursor=mapCursor) {
+  const visible=claims.slice(0,cursor===null?claims.length:Math.max(0,Math.min(cursor,claims.length)));
+  const plan=FLOORPLANS[state.settings.mapId];
+  const roomFor=c=>plan?.rooms.find(r=>r.name===c.loc || r.aliases.some(a=>a.toLowerCase()===c.loc.toLowerCase()));
+  const latest=new Map(), previous=new Map(), segments=[];
+  visible.forEach(c=>{
+    latest.set([c.meeting,c.type,c.type==='selfLoc'?c.speakerId:c.targetId,c.type==='sawAt'?c.speakerId:''].join('|'),c);
+    if(c.type!=='selfLoc')return;
+    const key=c.meeting+'|'+c.speakerId, room=roomFor(c), prev=previous.get(key);
+    if(mapPlayer && room && prev?.room && room.name!==prev.room.name)segments.push({from:prev.room,to:room,claim:c});
+    previous.set(key,{room});
+  });
+  return {visible,latest:[...latest.values()],segments,roomFor};
+}
+function renderFloorplan(tracking) {
+  const plan=FLOORPLANS[state.settings.mapId];
+  if(!plan)return '<p class="map-note" style="padding-top:14px">此地图暂缺已核对的平面图。报点保留在下方待定位列表，可继续记录和查看原话。</p>';
+  const {latest,segments,roomFor}=tracking;
+  const width=`${mapZoom*100}%`;
+  const roomClaims=new Map();
+  latest.forEach(c=>{const room=roomFor(c);if(room){if(!roomClaims.has(room.name))roomClaims.set(room.name,[]);roomClaims.get(room.name).push(c);}});
+  const occupied=new Set(roomClaims.keys());
+  const offsets=new Map();
+  return `<svg class="floorplan" viewBox="0 0 ${plan.width} ${plan.height}" style="width:${width}" role="group" aria-label="${esc(plan.title)}房间平面图，截图重绘版">
+    <defs><marker id="routeArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5eead4"/></marker></defs>
+    <path d="${plan.corridors}" stroke="#273440" stroke-width="26" fill="none" stroke-linejoin="round"/>
+    <g>${plan.rooms.map(r=>`<polygon class="floor-room ${occupied.has(r.name)?'occupied':''}" points="${r.points}"><title>${esc(r.name)} / ${esc(r.aliases[0])}</title></polygon>`).join('')}</g>
+    <g>${segments.map(({from,to,claim})=>`<path class="floor-route" d="M${from.x},${from.y+18} L${to.x},${to.y+18}" marker-end="url(#routeArrow)"><title>R${claim.meeting} ${esc(from.name)} → ${esc(to.name)}，口述先后</title></path>`).join('')}</g>
+    <g>${plan.rooms.map(r=>`<text class="floor-label" x="${r.x}" y="${r.y-4}">${esc(r.name)}</text>`).join('')}</g>
+    <g>${latest.map(c=>{
+      const room=roomFor(c);if(!room)return '';
+      const index=offsets.get(room.name)||0;offsets.set(room.name,index+1);
+      const count=roomClaims.get(room.name).length;
+      if(index>=3)return '';
+      const clustered=count>3 && index===2;
+      const points=room.points.split(' ').map(p=>p.split(',').map(Number));
+      const left=Math.min(...points.map(p=>p[0]))+12,right=Math.max(...points.map(p=>p[0]))-12;
+      const top=Math.min(...points.map(p=>p[1]))+12,bottom=Math.max(...points.map(p=>p[1]))-12;
+      const gap=Math.min(25,(right-left)/Math.max(1,Math.min(count,3)-1));
+      const x=clamp(room.x+(index-(Math.min(count,3)-1)/2)*gap,left,right),y=clamp(room.y+18,top,bottom);
+      const p=playerById(c.type==='selfLoc'?c.speakerId:c.targetId);
+      const label=clustered?`${room.name}共有${count}条最新报点，展开列表`:`${displayName(p)} · R${c.meeting} · ${room.name} · ${c.type==='selfLoc'?'自报':displayName(playerById(c.speakerId))+'目击'}：${c.snippet}`;
+      return `<g class="floor-pin ${!clustered && c.type==='sawAt'?'witness':''}" role="button" tabindex="0" ${clustered?`data-room="${esc(room.name)}"`:`data-goto="${c.speechId}"`} aria-label="${esc(label)}" transform="translate(${x},${y})"><title>${esc(label)}</title><circle r="12"/><text y="4">${clustered?'+'+(count-2):p?.seat||'?'}</text></g>`;
+    }).join('')}</g></svg>`;
+}
+function showMapRoom(room) {
+  const tracking=mapTracking(locationClaims());
+  const claims=tracking.latest.filter(c=>tracking.roomFor(c)?.name===room);
+  $('#mapRoomDetails').innerHTML=`<h3>${esc(room)} · ${claims.length} 条最新报点</h3>`+claims.map(c=>`<button class="map-pin ${c.type==='sawAt'?'witness':''}" data-goto="${c.speechId}" title="${esc(c.snippet)}">R${c.meeting} · ${esc(displayName(playerById(c.type==='selfLoc'?c.speakerId:c.targetId)))} · ${c.type==='selfLoc'?'自报':'由'+esc(displayName(playerById(c.speakerId)))+'目击'} ↗</button>`).join('');
+  $('#mapRoomDetails').scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+function renderMap() {
+  const map=MAPS.find(m=>m.id===state.settings.mapId)||MAPS[0];
+  $('#mapSelect').innerHTML=MAPS.map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  $('#mapSelect').value=map.id;
+  const rounds=[...new Set([state.meeting,...state.speeches.map(s=>s.meeting)])].sort((a,b)=>b-a);
+  if(!['current','all'].includes(mapRound) && !rounds.includes(Number(mapRound))) mapRound='current';
+  $('#mapRound').innerHTML='<option value="current">当前轮</option><option value="all">全部轮次</option>'+rounds.map(n=>`<option value="${n}">第 ${n} 轮</option>`).join('');
+  $('#mapRound').value=mapRound;
+  if(mapPlayer && !playerById(mapPlayer)) mapPlayer='';
+  $('#mapPlayer').innerHTML='<option value="">全部玩家</option>'+state.players.map(p=>`<option value="${p.id}">${esc(displayName(p))}${p.alive?'':'（出局）'}</option>`).join('');
+  $('#mapPlayer').value=mapPlayer;
+  $('#mapSource').value=mapSource;
+  const all=locationClaims();
+  const tracking=mapTracking(all),claims=tracking.visible;
+  $('#mapSummary').textContent=`${claims.length} / ${all.length} 条地点信息`;
+  $('#mapBoard').innerHTML=renderFloorplan(tracking);
+  $('#mapRoomDetails').innerHTML='';
+  $('#mapAttribution').innerHTML=FLOORPLANS[map.id]?'房间轮廓重绘 · 非官方原图 · 参考 <a href="https://gamerjournalist.com/all-maps-in-goose-goose-duck/" target="_blank" rel="noopener noreferrer">游戏地图截图（2023）↗</a> · 游戏更新可能改变布局。':'已覆盖 7 张常用地图；当前地图暂无底图。';
+  $('#mapReplay').max=all.length;$('#mapReplay').value=claims.length;
+  $('#mapPrev').disabled=!claims.length;$('#mapNext').disabled=claims.length>=all.length;
+  $('#mapReplayLabel').textContent=mapCursor===null?`跟随最新 · ${all.length} 条报点`:`回放 ${claims.length} / ${all.length} · 只显示截至此处的信息`;
+  const unplaced=tracking.latest.filter(c=>!tracking.roomFor(c));
+  $('#mapUnplaced').innerHTML=unplaced.length?'<h3>待定位 · 地点没有匹配房间</h3>'+unplaced.map(c=>`<button class="map-pin" data-goto="${c.speechId}">R${c.meeting} · ${esc(displayName(playerById(c.type==='selfLoc'?c.speakerId:c.targetId)))} · ${esc(c.loc)} · ${c.type==='selfLoc'?'自报':'目击'} ↗</button>`).join(''):'';
+  const own=claims.filter(c=>c.type==='selfLoc');
+  $('#mapRoute').textContent=mapPlayer && own.length ? `自报轨迹：${[...new Set(own.map(c=>c.meeting))].map(round=>`R${round} ${own.filter(c=>c.meeting===round).map(c=>c.loc).join(' → ')}`).join(' ｜ ')}`:'选择一名玩家可查看其自报位置轨迹。';
+  const speechMap=new Map(state.speeches.map(s=>[s.id,s]));
+  $('#mapTimeline').innerHTML=claims.slice().reverse().map(c=>{
+    const sp=speechMap.get(c.speechId);
+    return `<div class="track-event"><button data-goto="${c.speechId}">R${c.meeting} · ${fmtTime(sp?.ts||0)} · ${esc(displayName(playerById(c.speakerId)))} ${c.type==='selfLoc'?'自报':`目击 ${esc(displayName(playerById(c.targetId)))}`} → ${esc(c.loc)}</button><div>${esc(c.snippet)}</div></div>`;
+  }).join('')||'<p class="map-note">本筛选下还没有位置记录。例：1号：我是工程师，我在餐厅。2号：报警时看到1号在厨房。</p>';
+}
+
+function renderSpeakerStrip() {
+  const wrap = $('#speakerStrip');
+  if (!wrap) return;
+  wrap.innerHTML = state.players.map(p => `
+    <button type="button" class="speaker-chip ${p.id === state.activeSpeakerId ? 'active' : ''} ${p.alive ? '' : 'dead'}" data-strip="${p.id}">
+      <b>${p.seat}</b><span>${esc(displayName(p))}</span>
+    </button>
+  `).join('');
+  if (wrap.clientWidth) {
+    const active = wrap.querySelector('.speaker-chip.active');
+    if (active) {
+      const target = active.offsetLeft - (wrap.clientWidth - active.offsetWidth) / 2;
+      wrap.scrollLeft = Math.max(0, target);
+    }
+  }
+}
+
+function isMobileLayout() {
+  return window.matchMedia('(max-width:860px), (pointer:coarse) and (max-width:1100px)').matches;
+}
+
+function setTab(tab, opts = {}) {
+  document.body.dataset.tab = tab;
+  $$('#mobileTabs [data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  if (isMobileLayout() && !opts.skipHash) {
+    const target = '#' + tab;
+    if (location.hash !== target) {
+      try { window.history.replaceState(null, '', target); } catch (e) { /* ignore */ }
+    }
+  }
+  if (tab === 'analysis') {
+    renderSuspicion();
+    renderEvidence();
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function renderSceneHint() {
+  const el = $('#sceneHint');
+  if (!el) return;
+  const scene = state.settings.scene || (isMobileLayout() ? 'phone_second' : 'pc');
+  if (scene === 'pc') {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  el.style.display = 'block';
+  el.className = 'scene-hint' + (scene === 'phone_local' ? ' warn' : '');
+  el.innerHTML = scene === 'phone_second'
+    ? '<b>手机玩 · 备用设备记录</b> 开始本轮后自动转写；把记录设备放桌上，游戏手机照常开语音。'
+    : '<b>手机玩 · 本机记录</b> 游戏会占用麦克风，自动转写可能失败。用席位胶囊切人 + 键盘听写 / 补录。';
+}
+
+function openSceneModal() {
+  const scene = state.settings.scene || (isMobileLayout() ? 'phone_second' : 'pc');
+  $$('#sceneModal .scene-card').forEach(card => {
+    card.classList.toggle('active', card.dataset.scene === scene);
+  });
+  openModal('sceneModal');
+}
+
+function selectScene(scene) {
+  if(!['pc','phone_second','phone_local'].includes(scene))return;
+  if(scene==='phone_local')stopMic(true);
+  state.settings.scene = scene;
+  state.settings.sceneSet = true;
+  save();
+  closeModal('sceneModal');
+  renderSceneHint();
+  renderRecorder();
+  const names = {
+    pc: '电脑玩 · 本机自动记录',
+    phone_second: '手机玩 · 另一台设备记录',
+    phone_local: '手机玩 · 本机快速记录'
+  };
+  toast('已切换：' + (names[scene] || scene), 'success', 2200);
+}
+
+function highlightText(text) {
+  let html = esc(text);
+  const map = new Map();
+  state.players.forEach(p => {
+    map.set(`${p.seat}号`, p.id);
+    if (CN_NUM[p.seat]) map.set(`${CN_NUM[p.seat]}号`, p.id);
+    const n = (p.name || '').trim();
+    if (n && !map.has(n)) map.set(n, p.id);
+  });
+  const tokens = [...map.keys()].sort((a, b) => b.length - a.length);
+  if (!tokens.length) return html;
+  const re = new RegExp(tokens.map(escRe).join('|'), 'g');
+  return html.replace(re, (m) => `<mark class="ref" data-ref="${map.get(m)}">${m}</mark>`);
+}
+
+function tagMeta(c) {
+  const n = (id) => {
+    const p = playerById(id);
+    return p ? displayName(p) : '未知';
+  };
+  switch (c.type) {
+    case 'role': return { cls: 'role', text: `自报身份：${c.role}` };
+    case 'roleDeny': return { cls: 'warn', text: `否认身份：${c.role}` };
+    case 'together': return { cls: 'together', text: `担保：${n(c.targetId)}` };
+    case 'denyTogether': return { cls: 'denyTogether', text: `否认与${n(c.targetId)}在一起` };
+    case 'selfLoc': return { cls: 'selfLoc', text: `位置：${c.loc}` };
+    case 'sawAt': return { cls: 'sawAt', text: `目击：${n(c.targetId)}在${c.loc}` };
+    case 'kill': return { cls: 'kill', text: `指认：${n(c.killerId)}刀了${c.victimId ? n(c.victimId) : '人'}` };
+    case 'vent': return { cls: 'vent', text: `指认：${n(c.targetId)}钻管道` };
+    case 'accuse': return { cls: 'accuse', text: `怀疑：${n(c.targetId)}` };
+    case 'body': return { cls: 'body', text: `尸体${c.loc ? '：' + c.loc : ''}` };
+    case 'alone': return { cls: 'alone', text: '独处' };
+    case 'defend': return { cls: 'defend', text: '自证' };
+    default: return null;
+  }
+}
+
+function renderSpeeches() {
+  const wrap = $('#speechList');
+  const conflictSpeechIds = new Set();
+  analysis.evidence.forEach(ev => {
+    if (ev.severity === 'low') return;
+    ev.quotes.forEach(q => { if (q.speechId) conflictSpeechIds.add(q.speechId); });
+  });
+
+  const countEl = $('#speechCount');
+  countEl.textContent = `${state.speeches.length} 条`;
+
+  if (!state.speeches.length) {
+    wrap.innerHTML = `<div class="empty">
+      <b>还没有发言</b>
+      <span>点「开始自动记录」自动转写，或直接在下方手动补录。想先看效果可以点「演示一局」。</span>
+    </div>`;
+    return;
+  }
+
+  const groups = new Map();
+  state.speeches.forEach(sp => {
+    if (!groups.has(sp.meeting)) groups.set(sp.meeting, []);
+    groups.get(sp.meeting).push(sp);
+  });
+  const meetingNums = [...groups.keys()].sort((a, b) => b - a);
+
+  wrap.innerHTML = meetingNums.map(m => {
+    const list = groups.get(m).slice().sort((a, b) => b.ts - a.ts);
+    const rows = list.map(sp => {
+      const p = playerById(sp.playerId);
+      const color = p ? p.color : '#7d8799';
+      const who = p ? displayName(p) : '待归属';
+      const claims = analysis.claimsBySpeech.get(sp.id) || [];
+      const tags = [];
+      const seenTag = new Set();
+      claims.forEach(c => {
+        const meta = tagMeta(c);
+        if (!meta || seenTag.has(meta.text)) return;
+        seenTag.add(meta.text);
+        tags.push(meta);
+      });
+      const conflict = conflictSpeechIds.has(sp.id);
+      const tagHTML = tags.slice(0, 4).map(t => `<span class="tag ${t.cls}">${esc(t.text)}</span>`).join('')
+        + (tags.length > 4 ? `<span class="tag">+${tags.length - 4}</span>` : '')
+        + (conflict ? '<span class="tag warn">矛盾相关</span>' : '');
+      const opts = [
+        `<option value="">待归属</option>`,
+        ...state.players.map(op => `<option value="${op.id}" ${op.id === sp.playerId ? 'selected' : ''}>${op.seat}号 ${esc(op.name || '')}</option>`)
+      ].join('');
+      return `
+        <div class="speech ${p ? '' : 'pending'} ${conflict ? 'conflict' : ''}" data-speech="${sp.id}" style="--player-color:${color}">
+          <div class="s-body">
+            <div class="s-meta">
+              <span class="s-who">${esc(who)}</span>
+              ${p ? `<span class="s-seat">${p.seat}号</span>` : ''}
+              <span class="s-time">${fmtTime(sp.ts)}</span>
+              <span class="s-tools">
+                <select class="mini-select" data-assign="${sp.id}" title="修改发言人">${opts}</select>
+                <button class="icon-btn del" data-del="${sp.id}" title="删除">✕</button>
+              </span>
+            </div>
+            <div class="s-text">${highlightText(sp.text)}</div>
+            ${tagHTML ? `<div class="s-tags">${tagHTML}</div>` : ''}
+            ${p ? '' : '<div class="s-assign">这条还没归属，选一下是谁说的</div>'}
+          </div>
+        </div>
+      `;
+    }).join('');
+    const active = m === state.meeting && state.meetingActive ? ' · 进行中' : '';
+    return `<div class="round-label"><b>第 ${m} 轮</b><span>${list.length} 条${active}</span><span class="line"></span></div>${rows}`;
+  }).join('');
+}
+
+function renderSuspicion() {
+  const wrap = $('#suspicionList');
+  const updated = $('#susUpdated');
+  updated.textContent = state.speeches.length ? `更新 ${fmtTime(lastAnalysisAt)}` : '—';
+
+  if (!state.speeches.length) {
+    wrap.innerHTML = '<div class="analysis-empty">记录开始后，这里会自动给存活玩家排嫌疑。<br>不需要手动标记谁说谎。</div>';
+    return;
+  }
+
+  const alive = analysis.ranked || [];
+  if (!alive.length) {
+    wrap.innerHTML = '<div class="analysis-empty">当前没有存活玩家。</div>';
+    return;
+  }
+
+  const maxScore = Math.max(20, ...alive.map(x => x.score));
+  const rows = alive.map((entry, i) => {
+    const p = entry.p;
+    const score = entry.score;
+    const tier = tierOf(score);
+    const reasons = (analysis.reasons.get(p.id) || [])
+      .filter(r => !r.includes('降低嫌疑'))
+      .filter((r, idx, arr) => arr.indexOf(r) === idx)
+      .slice(0, 2);
+    const reasonText = reasons.length ? reasons.join(' · ') : '暂无明显疑点';
+    const focused = focusPlayerId === p.id;
+    return `
+      <div class="sus-row ${focused ? 'focus' : ''}" data-sus="${p.id}">
+        <div class="sus-rank">${String(i + 1).padStart(2, '0')}</div>
+        <div class="sus-main">
+          <div class="sus-top">
+            <span class="sus-name" style="color:${p.color}">${esc(displayName(p))}<span class="seat"> ${p.seat}号</span></span>
+            <span class="sus-score ${tier}">${score}</span>
+          </div>
+          <div class="sus-bar"><i class="${tier}" style="width:${Math.min(100, Math.round(score / maxScore * 100))}%"></i></div>
+          <div class="sus-reason" title="${esc(reasonText)}">${esc(reasonText)}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const dead = state.players.filter(p => !p.alive);
+  const deadHTML = dead.length
+    ? `<div class="sus-dead">已出局：${dead.map(p => `<b>${esc(displayName(p))}</b>`).join('、')}</div>`
+    : '';
+  wrap.innerHTML = `<div class="sus-list">${rows}</div>${deadHTML}`;
+}
+
+function renderEvidence() {
+  const wrap = $('#evidenceList');
+  const toolbar = $('#evidenceToolbar');
+  const all = analysis.evidence || [];
+  const focus = focusPlayerId ? playerById(focusPlayerId) : null;
+  const list = focus ? all.filter(ev => ev.playerIds.includes(focus.id)) : all;
+  $('#evCount').textContent = focus ? `${list.length} / ${all.length}` : `${all.length}`;
+  if ($('#tabEv')) $('#tabEv').textContent = String(all.length);
+
+  toolbar.innerHTML = focus
+    ? `<div class="evidence-toolbar"><span class="evidence-filter">只看 ${esc(displayName(focus))}<button data-clear-focus title="清除筛选">✕</button></span><span class="panel-sub">共 ${list.length} 条</span></div>`
+    : (all.length ? '<div class="evidence-toolbar"><span class="panel-sub">按轮次与严重度排序 · 点击原话可定位</span></div>' : '');
+
+  if (!list.length) {
+    wrap.innerHTML = focus
+      ? `<div class="empty"><b>${esc(displayName(focus))} 暂无直接矛盾</b><span>可能是信息太少，或其他人尚未提到他。</span></div>`
+      : '<div class="empty"><b>暂未发现矛盾</b><span>记录更多发言后，系统会自动交叉比对身份、位置、担保和刀人线索。</span></div>';
+    return;
+  }
+
+  const sevText = { high: '高', medium: '中', low: '低' };
+  wrap.innerHTML = list.map(ev => {
+    const quotes = ev.quotes.slice(0, 2).map(q => {
+      const p = playerById(q.speakerId);
+      const who = p ? displayName(p) : '未知';
+      return `<button class="ev-quote" data-goto="${q.speechId || ''}">
+        <span class="q-who">${esc(who)}</span>
+        <span class="q-text">${esc(q.text)}</span>
+        <span class="q-round">第${q.meeting}轮</span>
+      </button>`;
+    }).join('');
+    return `
+      <div class="ev ${ev.severity}">
+        <div class="ev-head">
+          <div class="ev-title">${esc(ev.title)}</div>
+          <span class="ev-sev">${sevText[ev.severity] || '中'}</span>
+        </div>
+        <div class="ev-detail">${esc(ev.detail)}</div>
+        ${quotes ? `<div class="ev-quotes">${quotes}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+function buildBriefData() {
+  const st = analysis.stats || {};
+  const curClaims = analysis.claims.filter(c => c.meeting === state.meeting);
+  const roleMap = new Map();
+  curClaims.filter(c => c.type === 'role').forEach(c => roleMap.set(c.speakerId, c.role));
+  const roleText = [...roleMap.entries()].slice(0, 4)
+    .map(([id, role]) => `${displayName(playerById(id))}=${role}`).join('、') || '暂无';
+
+  const killText = curClaims.filter(c => c.type === 'kill').slice(0, 3)
+    .map(c => `${displayName(playerById(c.speakerId))}→${displayName(playerById(c.killerId))}刀了${c.victimId ? displayName(playerById(c.victimId)) : '人'}`).join('；') || '暂无';
+
+  const evCur = analysis.evidence.filter(ev => ev.meeting === state.meeting).slice(0, 3);
+  const evText = evCur.map(ev => ev.title).join('；') || '暂无';
+
+  const dead = state.players.filter(p => !p.alive);
+  const deadText = dead.length ? dead.map(displayName).join('、') : '无';
+  const speaking = (st.speakingIds || []).length;
+  const alive = alivePlayers().length;
+  return { st, roleText, killText, evText, deadText, speaking, alive, evCur };
+}
+
+function renderBrief() {
+  const wrap = $('#briefContent');
+  const data = buildBriefData();
+  const vote = analysis.vote || { playerId: null, label: '暂不投票', detail: '' };
+  $('#briefMeta').textContent = `第 ${state.meeting} 轮 · ${!state.everStarted ? '未开始' : (state.meetingActive ? '进行中' : '已结束')}`;
+
+  const voteName = vote.playerId ? displayName(playerById(vote.playerId)) : '';
+  const voteScore = vote.playerId ? (analysis.scores.get(vote.playerId) || 0) : 0;
+  const voteClass = !vote.playerId ? 'idle' : '';
+  const unassigned = data.st.unassigned || 0;
+
+  wrap.innerHTML = `
+    <div class="brief-vote ${voteClass}">
+      <div class="bv-label">投票建议</div>
+      <div class="bv-main">
+        <span class="bv-name">${vote.playerId ? `${vote.label} ${esc(voteName)}` : esc(vote.label)}</span>
+        ${vote.playerId ? `<span class="bv-score">${voteScore} 分</span>` : ''}
+      </div>
+      <div class="bv-detail">${esc(vote.detail || '')}</div>
+    </div>
+    <div class="brief-line"><span class="bl-k">发言</span><span class="bl-v"><b>${data.st.currentCount || 0}</b> 条 · ${data.speaking}/${data.alive} 人发言${unassigned ? ` · <b>${unassigned} 条待归属</b>` : ''}</span></div>
+    <div class="brief-line"><span class="bl-k">身份</span><span class="bl-v">${esc(data.roleText)}</span></div>
+    <div class="brief-line"><span class="bl-k">刀人</span><span class="bl-v">${esc(data.killText)}</span></div>
+    <div class="brief-line"><span class="bl-k">矛盾</span><span class="bl-v">${esc(data.evText)}</span></div>
+    <div class="brief-line"><span class="bl-k">出局</span><span class="bl-v">${esc(data.deadText)}</span></div>
+    <div class="brief-sep"></div>
+    <div class="brief-line"><span class="bl-k">操作</span><span class="bl-v">${!state.everStarted ? '点上方「开始本轮」，速报会随发言自动更新。' : (state.meetingActive ? '本轮进行中，速报随发言自动更新。' : '本轮已结束，可复制速报发到群里。')}</span></div>
+  `;
+
+  lastBriefText = [
+    `【鹅鸭杀·第 ${state.meeting} 轮速报】`,
+    `发言：${data.st.currentCount || 0} 条，${data.speaking}/${data.alive} 人发言${unassigned ? `，${unassigned} 条待归属` : ''}`,
+    `身份声明：${data.roleText}`,
+    `刀人线索：${data.killText}`,
+    `关键矛盾：${data.evText}`,
+    `出局：${data.deadText}`,
+    vote.playerId ? `投票建议：${vote.label} ${voteName}（${voteScore} 分）— ${vote.detail}` : `投票建议：${vote.label} — ${vote.detail}`
+  ].join('\n');
+}
+
+function focusSpeech(speechId) {
+  if (!speechId) return;
+  if(isMobileLayout()) setTab('live');
+  const el = document.querySelector(`.speech[data-speech="${speechId}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.style.background = 'rgba(94,234,212,.09)';
+  setTimeout(() => { el.style.background = ''; }, 1400);
+}
+
+// ==================== 演示模式 ====================
+const DEMO_PLAYERS = [
+  ['阿明', true], ['小七', true], ['老王', true], ['丸子', true],
+  ['阿凯', true], ['糖糖', false], ['小鹿', true], ['大熊', true]
+];
+const DEMO_LINES = [
+  { seat: 1, text: '我是工程师，我在餐厅做任务。' },
+  { seat: 8, text: '我在厨房，我看到5号阿凯从管道里出来了。' },
+  { seat: 5, text: '我是加拿大鹅，我和小七在厨房在一起。' },
+  { seat: 7, text: '我在庭院，我看到5号在厨房。' },
+  { seat: 2, text: '我是警长，我整轮都在厨房，我没和阿凯在一起。' },
+  { seat: 3, text: '我是警长，我刀了6号。' },
+  { seat: 4, text: '我在门厅做任务，我看到1号钻管道。' },
+  { seat: 8, text: '报警时看到2号在餐厅。' },
+  { seat: 1, text: '我刚说错了，我是侦探，我从餐厅到了厨房，最后回到餐厅。' },
+  { seat: 7, text: '我怀疑1号，他的身份说法改了。' }
+];
+
+function clearDemoTimers() {
+  demoTimers.forEach(t => clearTimeout(t));
+  demoTimers = [];
+}
+
+function setupDemo() {
+  state.turnOrder=[];$('#turnInput').value='';
+  mapCursor=null;mapRound='current';mapPlayer='';
+  state.players = DEMO_PLAYERS.map(([name, alive], i) => ({
+    id: 'demo_' + (i + 1),
+    seat: i + 1,
+    name,
+    alive,
+    color: COLORS[i % COLORS.length]
+  }));
+  state.speeches = [];
+  state.roleNotes = [];
+  state.settings.mapId = 'mallard';
+  state.meeting = 2;
+  state.meetingActive = true;
+  state.everStarted = true;
+  state.startedAt = Date.now();
+  state.activeSpeakerId = state.players[0].id;
+  state.settings.autoAdvance = true;
+  focusPlayerId = null;
+  interimText = '';
+}
+
+function startDemo() {
+  if (demoRun) { stopDemo(); return; }
+  if (state.speeches.length && !confirm('演示会重置当前对局（不会保存），继续？')) return;
+  stopMic(true);
+  clearDemoTimers();
+  setupDemo();
+  demoRun = true;
+  save();
+  renderAll();
+  toast('演示开始：10 条示例发言会依次进入记录', 'info');
+
+  DEMO_LINES.forEach((line, i) => {
+    demoTimers.push(setTimeout(() => {
+      if (!demoRun) return;
+      const p = playerBySeat(line.seat);
+      if (p) state.activeSpeakerId = p.id;
+      commitSpeech(line.text, 'demo', p ? p.id : null);
+      if (i === DEMO_LINES.length - 1) {
+        demoTimers.push(setTimeout(() => {
+          if (!demoRun) return;
+          demoRun = false;
+          save();
+          renderRecorder();
+          toast('演示完成：右侧嫌疑榜与速报已生成', 'success', 3200);
+        }, 700));
+      }
+    }, 1050 * (i + 1)));
+  });
+}
+
+function stopDemo() {
+  if (!demoRun && !demoTimers.length) return;
+  clearDemoTimers();
+  if (demoRun) {
+    demoRun = false;
+    save();
+    renderRecorder();
+    toast('已停止演示', 'info', 1500);
+  }
+}
+
+// ==================== 对局历史 ====================
+let history = [];
+try {
+  const raw = localStorage.getItem(HISTORY_KEY);
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) history = parsed.filter(x => x && Number.isFinite(Number(x.date))).slice(0,30).map(x=>({
+      id:/^[\w-]{1,80}$/.test(String(x.id||''))?String(x.id):uid(),date:Number(x.date),
+      players:Array.isArray(x.players)?x.players.filter(Boolean).slice(0,16):[],
+      meetingCount:Number(x.meetingCount||x.meeting)||1,speechCount:Number(x.speechCount||x.count)||0,
+      topSuspects:Array.isArray(x.topSuspects)?x.topSuspects.filter(t=>t && typeof t.name==='string').map(t=>({name:t.name,score:Number(t.score)||0})):
+        (Array.isArray(x.top)?x.top.filter(t=>typeof t==='string').map(t=>({name:t,score:0})):[]),
+      speeches:Array.isArray(x.speeches)?x.speeches:[],settings:x.settings,roleNotes:x.roleNotes
+    }));
+  }
+} catch (e) { /* ignore */ }
+
+function persistHistory() {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 30)));
+  } catch (e) {
+    toast('历史记录保存失败，可能空间不足', 'warn');
+  }
+}
+
+function archiveGame() {
+  if (!state.speeches.length) return;
+  if (state.players.some(p => String(p.id).startsWith('demo_'))) return;
+  if(history.some(h=>h.speeches?.length===state.speeches.length && h.speeches?.at(-1)?.id===state.speeches.at(-1)?.id)) return;
+  const top = (analysis.ranked || [])
+    .filter(x => x.score > 0)
+    .slice(0, 3)
+    .map(x => ({ name: displayName(x.p), score: x.score }));
+  history.unshift({
+    id: uid(),
+    date: Date.now(),
+    players: state.players.map(p => ({ ...p })),
+    meetingCount: state.meeting,
+    speechCount: state.speeches.length,
+    topSuspects: top,
+    speeches: state.speeches.map(s=>({...s})),
+    settings: JSON.parse(JSON.stringify(state.settings)),
+    roleNotes: state.roleNotes.map(n=>({...n}))
+  });
+  history = history.slice(0, 30);
+  persistHistory();
+}
+
+function renderHistory() {
+  const wrap = $('#historyList');
+  if (!history.length) {
+    wrap.innerHTML = '<div class="empty-history">还没有归档记录。<br>点「新一局」或结束本局时，会自动把当前记录存到这里。</div>';
+    return;
+  }
+  wrap.innerHTML = history.map(rec => {
+    const date = new Date(rec.date).toLocaleString('zh-CN', {
+      month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+    });
+    const top = (rec.topSuspects || []).length
+      ? rec.topSuspects.map(s => `<b>${esc(s.name)}</b> ${s.score}`).join('、')
+      : '无明显可疑';
+    return `
+      <div class="history-item">
+        <div class="hi-head">
+          <span class="hi-date">${esc(date)}</span>
+          <span class="hi-meta">${rec.players.length} 人 · ${rec.meetingCount} 轮 · ${rec.speechCount} 条</span>
+        </div>
+        <div class="hi-sus">嫌疑 Top：${top}</div>
+        <div class="hi-actions">
+          <button class="btn sm ghost" data-del-history="${rec.id}">删除</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function deleteHistory(id) {
+  history = history.filter(x => x.id !== id);
+  persistHistory();
+  renderHistory();
+  toast('已删除该记录', 'info', 1500);
+}
+
+function exportHistory() {
+  if (!history.length) { toast('暂无对局记录', 'warn'); return; }
+  const blob = new Blob([JSON.stringify(history, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `ggd-meeting-history-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1200);
+  toast('已导出 JSON', 'success');
+}
+
+function exportCurrentGame() {
+  if (!state.speeches.length && !state.meetingActive && !state.roleNotes.length) {
+    toast('当前没有可导出的对局', 'warn');
+    return;
+  }
+  const payload = {
+    type: 'ggd-copilot-game',
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    state: {
+      players: state.players,
+      speeches: state.speeches,
+      meeting: state.meeting,
+      meetingActive: state.meetingActive,
+      everStarted: state.everStarted,
+      startedAt: state.startedAt,
+      activeSpeakerId: state.activeSpeakerId,
+      roleNotes: state.roleNotes,
+      turnOrder: state.turnOrder,
+      settings: { ...state.settings, scene: '', sceneSet: false }
+    }
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  a.download = `ggd-current-game-${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1200);
+  toast('已导出当前对局', 'success');
+}
+
+async function importCurrentGame(file) {
+  try {
+    if(file.size > 4*1024*1024) throw Error('文件过大');
+    const data = JSON.parse(await file.text());
+    const next = normalizeGame(data && data.state ? data.state : data);
+    if (!confirm('导入会覆盖当前对局，继续？')) return false;
+    const localScene=state.settings.scene, sceneSet=state.settings.sceneSet;
+    stopMic(true); stopDemo();
+    state=next;
+    state.settings.scene=localScene || (isMobileLayout()?'phone_second':'pc');
+    state.settings.sceneSet=sceneSet;
+    focusPlayerId=null;mapRound='current';mapPlayer='';mapCursor=null;
+    $('#playerCount').value=String(state.players.length);
+    $('#locationInput').value=(state.settings.customLocations[state.settings.mapId]||[]).map(x=>x.name+'='+x.aliases.join(',')).join('\n');
+    save();renderAll();setTab('live');
+    toast(`已导入 ${state.players.length} 人、${state.speeches.length} 条发言`, 'success', 3000);
+    return true;
+  } catch(e) {
+    toast('导入失败：文件结构无效，原对局未改动', 'err', 3600);
+    return false;
+  }
+}
+
+function newGame() {
+  const isDemo = state.players.some(p => String(p.id).startsWith('demo_'));
+  if (state.speeches.length) {
+    const ok = confirm(isDemo ? '演示记录不会保存，确定开始新一局？' : '结束本局并归档到对局记录？');
+    if (!ok) return;
+  }
+  archiveGame();
+  state.turnOrder=[];$('#turnInput').value='';
+  mapCursor=null;mapRound='current';mapPlayer='';
+  stopMic(true);
+  stopDemo();
+  state.speeches = [];
+  state.roleNotes = [];
+  state.meeting = 1;
+  state.meetingActive = false;
+  state.everStarted = false;
+  state.startedAt = null;
+  state.players.forEach(p => { p.alive = true; if(String(p.id).startsWith('demo_'))p.id=uid()+'_'+p.seat; });
+  state.activeSpeakerId = state.players[0]?.id || null;
+  focusPlayerId = null;
+  interimText = '';
+  analysis = emptyAnalysis();
+  save();
+  renderAll();
+  toast('新一局已开始，玩家名单保留', 'success');
+}
+
+// ==================== 弹窗 ====================
+function openModal(id) { $('#' + id).classList.add('open'); }
+function closeModal(id) { $('#' + id).classList.remove('open'); }
+
+function openRosterModal() {
+  $('#rosterInput').value = state.players.map(p => p.name.trim()).filter(Boolean).join('\n');
+  openModal('rosterModal');
+}
+
+function openImportModal() {
+  $('#importMeetingNo').textContent = state.meeting;
+  openModal('importModal');
+  setTimeout(() => $('#importInput').focus(), 50);
+}
+
+function openHistoryModal() {
+  renderHistory();
+  openModal('historyModal');
+}
+
+// ==================== 截图识名 ====================
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => resolve(!!window.Tesseract);
+    s.onerror = () => resolve(false);
+    document.head.appendChild(s);
+  });
+}
+
+function drawImageToCanvas(file) {
+  return new Promise((resolve, reject) => {
+    const canvas = $('#ocrCanvas');
+    const ctx = canvas.getContext('2d');
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 1200;
+      const scale = Math.min(1, maxW / img.width);
+      canvas.width = Math.floor(img.width * scale);
+      canvas.height = Math.floor(img.height * scale);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve({ width: canvas.width, height: canvas.height });
+    };
+    img.onerror = reject;
+    const reader = new FileReader();
+    reader.onload = e => { img.src = e.target.result; };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+function mapWordsToGrid(words, rows, cols, size) {
+  const cells = Array.from({ length: rows }, () => Array.from({ length: cols }, () => []));
+  const cellW = size.width / cols;
+  const cellH = size.height / rows;
+  words.forEach(w => {
+    if (!w.bbox) return;
+    const x = (w.bbox.x0 + w.bbox.x1) / 2;
+    const y = (w.bbox.y0 + w.bbox.y1) / 2;
+    const c = clamp(Math.floor(x / cellW), 0, cols - 1);
+    const r = clamp(Math.floor(y / cellH), 0, rows - 1);
+    cells[r][c].push(w);
+  });
+  return cells;
+}
+
+function extractNamesFromGrid(cells) {
+  return cells.flatMap(row => row.map(ws => {
+    const text = ws.slice().sort((a, b) => a.bbox.x0 - b.bbox.x0)
+      .map(w => (w.text || '').replace(/[^\u4e00-\u9fa5A-Za-z0-9·_-]/g, '')).join('');
+    return text.trim();
+  }));
+}
+
+function renderOcrPreview(names) {
+  const wrap = $('#ocrPreview');
+  if (!names.length) {
+    wrap.innerHTML = '<div class="tip">没有识别到名字，可调整行/列后重试，或直接粘贴名单。</div>';
+    return;
+  }
+  wrap.innerHTML = names.map((name, i) => `
+    <div class="ocr-row"><span>#${i + 1}</span><input type="text" value="${esc(name)}" data-ocr="${i}" maxlength="10"></div>
+  `).join('');
+}
+
+let pastedOcrFile = null;
+async function runOcr() {
+  const file = pastedOcrFile || ($('#ocrFile').files && $('#ocrFile').files[0]);
+  if (!file) { toast('请先选择一张截图', 'warn'); return; }
+  const status = $('#ocrStatus');
+  const btn = $('#runOcrBtn');
+  btn.disabled = true;
+  status.textContent = '正在加载 OCR 库…';
+  const ok = await loadTesseract();
+  if (!ok) {
+    status.textContent = 'OCR 库加载失败，可能离线。';
+    toast('OCR 库加载失败，可改用「粘贴名单」', 'warn', 3600);
+    btn.disabled = false;
+    return;
+  }
+  try {
+    status.textContent = '正在识别文字…';
+    const size = await drawImageToCanvas(file);
+    const { data } = await Tesseract.recognize($('#ocrCanvas'), 'chi_sim+eng', { logger: () => {} });
+    let names = [];
+    if (data.words && data.words.length) {
+      const rows = clamp(parseInt($('#ocrRows').value, 10) || 2, 1, 6);
+      const cols = clamp(parseInt($('#ocrCols').value, 10) || 4, 1, 6);
+      names = extractNamesFromGrid(mapWordsToGrid(data.words, rows, cols, size));
+    } else {
+      names = String(data.text || '').split(/\r?\n/)
+        .map(s => s.replace(/[^\u4e00-\u9fa5A-Za-z0-9· _-]/g, '').trim())
+        .filter(Boolean);
+    }
+    names = names.slice(0, 16);
+    renderOcrPreview(names);
+    status.textContent = names.some(Boolean) ? `识别到 ${names.filter(Boolean).length} 个候选名字，空席位保留，请核对后填入。` : '没有识别到名字，可在预览中补录。';
+  } catch (e) {
+    console.error(e);
+    status.textContent = '识别失败，请换一张更清晰的截图。';
+    toast('识别失败', 'warn');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function applyOcrNames() {
+  const inputs = $$('#ocrPreview input');
+  const names = inputs.map(i => i.value.trim());
+  if (!names.some(Boolean)) { toast('没有可填入的名字', 'warn'); return; }
+  if(names.length>state.players.length){toast('候选席位多于本局人数，请先调整网格或人数','warn');return;}
+  names.forEach((name,i)=>{if(name && state.players[i])state.players[i].name=name.slice(0,30);});
+  save();renderAll();toast('已按席位填入昵称，空项保持原名','success');
+  closeModal('ocrModal');
+}
+
+function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(
+      () => toast('已复制到剪贴板', 'success'),
+      () => fallbackCopy(text)
+    );
+  } else {
+    fallbackCopy(text);
+  }
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); toast('已复制到剪贴板', 'success'); }
+  catch (e) { toast('复制失败，请手动选择文本', 'warn'); }
+  ta.remove();
+}
+
+// ==================== 绑定与启动 ====================
+function bindEvents() {
+  $('#turnApply').addEventListener('click',()=>{if(applyTurnOrder($('#turnInput').value))$('#turnInput').value='';});
+  $('#undoBtn').addEventListener('click',()=>{stopDemo();const s=state.speeches.at(-1);if(s)deleteSpeech(s.id);});
+  $('#copyMdBtn').addEventListener('click',()=>copyText(`## 第 ${state.meeting} 轮速报\n\n${lastBriefText}\n\n### 身份声明\n${analysis.claims.filter(c=>c.type==='role').map(c=>`- ${displayName(playerById(c.speakerId))}：${c.role}（第${c.meeting}轮，自报）`).join('\n')}\n\n### 待核对\n${analysis.evidence.map(e=>`- ${e.title}：${e.detail}`).join('\n')}`));
+  $('#autoRoundCmd').addEventListener('change',e=>{state.settings.autoRoundCmd=e.target.checked;save();});
+  $('#silenceSec').addEventListener('change',e=>{state.settings.silenceSec=Number(e.target.value);clearTimeout(silenceTimer);scheduleTurnPause();save();});
+  $('#mapSelect').addEventListener('change',e=>{
+    state.settings.mapId=e.target.value;
+    mapCursor=null;mapZoom=1;
+    $('#locationInput').value=(state.settings.customLocations[e.target.value]||[]).map(x=>x.name+'='+x.aliases.join(',')).join('\n');
+    save();renderMap();
+  });
+  $('#mapRound').addEventListener('change',e=>{mapRound=e.target.value;mapCursor=null;renderMap();});
+  $('#mapPlayer').addEventListener('change',e=>{mapPlayer=e.target.value;mapCursor=null;renderMap();});
+  $('#mapSource').addEventListener('change',e=>{mapSource=e.target.value;mapCursor=null;renderMap();});
+  $('#mapZoomIn').addEventListener('click',()=>{mapZoom=Math.min(3,mapZoom+.25);renderMap();});
+  $('#mapZoomOut').addEventListener('click',()=>{mapZoom=Math.max(.5,mapZoom-.25);renderMap();});
+  $('#mapFit').addEventListener('click',()=>{mapZoom=1;renderMap();});
+  $('#mapReset').addEventListener('click',()=>{mapZoom=1;renderMap();$('#mapBoard').scrollLeft=0;$('#mapBoard').scrollTop=0;});
+  $('#mapReplay').addEventListener('input',e=>{mapCursor=Number(e.target.value);renderMap();});
+  $('#mapPrev').addEventListener('click',()=>{mapCursor=Math.max(0,Math.min(mapCursor??Infinity,locationClaims().length)-1);renderMap();});
+  $('#mapNext').addEventListener('click',()=>{mapCursor=Math.min(locationClaims().length,(mapCursor??locationClaims().length)+1);renderMap();});
+  $('#mapLive').addEventListener('click',()=>{mapCursor=null;renderMap();});
+  $('#mapPanel').addEventListener('click',e=>{const q=e.target.closest('[data-goto], [data-room]');if(q){if(q.dataset.room)showMapRoom(q.dataset.room);else focusSpeech(q.dataset.goto);}});
+  $('#mapBoard').addEventListener('keydown',e=>{if(['Enter',' '].includes(e.key)){const q=e.target.closest('[data-goto], [data-room]');if(q){e.preventDefault();e.stopPropagation();if(q.dataset.room)showMapRoom(q.dataset.room);else focusSpeech(q.dataset.goto);}}});
+  $('#saveLocationsBtn').addEventListener('click',()=>{
+    const locations=$('#locationInput').value.split(/\r?\n/).filter(s=>s.trim()).map(line=>{
+      const [name,...rest]=line.split('=');
+      return {name:name.trim().slice(0,30),aliases:rest.join('=').split(/[,，]/).map(x=>x.trim()).filter(Boolean).slice(0,8)};
+    }).filter(x=>x.name).slice(0,60);
+    state.settings.customLocations[state.settings.mapId]=locations;
+    save();renderAll();toast('地点已保存，历史发言已重新解析','success');
+  });
+  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';});
+  $('#saveRoleBtn').addEventListener('click',()=>{
+    const id=$('#rolePlayer').value,role=canonicalRole($('#roleInput').value).slice(0,30);
+    if(!playerById(id))return;
+    state.roleNotes=state.roleNotes.filter(n=>n.playerId!==id);
+    if(role){
+      state.roleNotes.push({id:uid(),playerId:id,role,meeting:state.meeting,ts:Date.now()});
+      if(!roleNames().includes(role) && state.settings.customRoles.length<80)state.settings.customRoles.push(role);
+    }
+    save();renderAll();closeModal('roleModal');
+  });
+  $('#roleBoard').addEventListener('click',e=>{
+    const q=e.target.closest('[data-goto]');if(q)focusSpeech(q.dataset.goto);
+    const del=e.target.closest('[data-note-delete]');if(del){state.roleNotes=state.roleNotes.filter(n=>n.id!==del.dataset.noteDelete);save();renderRoles();}
+  });
+  document.addEventListener('paste',e=>{
+    if(!$('#ocrModal').classList.contains('open'))return;
+    const item=[...(e.clipboardData?.items||[])].find(x=>x.type.startsWith('image/'));
+    if(item){e.preventDefault();pastedOcrFile=item.getAsFile();drawImageToCanvas(pastedOcrFile).then(()=>{$('#ocrStatus').textContent='截图已粘贴，点击识别';}).catch(()=>toast('截图读取失败','warn'));}
+  });
+  $('#ocrFile').addEventListener('change',()=>{pastedOcrFile=null;});
+  $('#startMeetingBtn').addEventListener('click', startMeeting);
+  $('#endMeetingBtn').addEventListener('click', endMeeting);
+  $('#micBtn').addEventListener('click', toggleMic);
+  $('#demoBtn').addEventListener('click', startDemo);
+  $('#newGameBtn').addEventListener('click', newGame);
+  $('#historyBtn').addEventListener('click', openHistoryModal);
+  $('#copyBtn').addEventListener('click', () => copyText(lastBriefText));
+  $('#prevSpeakerBtn').addEventListener('click', () => moveSpeaker(-1));
+  $('#nextSpeakerBtn').addEventListener('click', () => moveSpeaker(1));
+  $('#mobilePrevBtn').addEventListener('click', () => moveSpeaker(-1));
+  $('#mobileNextBtn').addEventListener('click', () => moveSpeaker(1));
+  $('#sceneBtn').addEventListener('click', openSceneModal);
+  $('#sceneBtnMobile').addEventListener('click', openSceneModal);
+  $('#moreBtn').addEventListener('click', () => openModal('moreModal'));
+  $('#moreSceneBtn').addEventListener('click', () => { closeModal('moreModal'); openSceneModal(); });
+  $('#moreHistoryBtn').addEventListener('click', () => { closeModal('moreModal'); openHistoryModal(); });
+  $('#moreNewGameBtn').addEventListener('click', () => { closeModal('moreModal'); newGame(); });
+  $('#moreExportBtn').addEventListener('click', () => { closeModal('moreModal'); exportCurrentGame(); });
+  $('#moreImportBtn').addEventListener('click', () => { closeModal('moreModal'); $('#gameFileInput').click(); });
+  $('#moreHelpBtn').addEventListener('click', () => { closeModal('moreModal'); openModal('helpModal'); });
+  $('#exportCurrentBtn').addEventListener('click', exportCurrentGame);
+  $('#importCurrentBtn').addEventListener('click', () => {
+    closeModal('historyModal');
+    $('#gameFileInput').click();
+  });
+  $('#gameFileInput').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) await importCurrentGame(file);
+    e.target.value = '';
+  });
+  $('#sceneModal').addEventListener('click', (e) => {
+    const card = e.target.closest('.scene-card');
+    if (card) selectScene(card.dataset.scene);
+  });
+  $('#mobileTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tab]');
+    if (btn) setTab(btn.dataset.tab);
+  });
+  $('#speakerStrip').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-strip]');
+    if (chip) setActiveSpeaker(chip.dataset.strip);
+  });
+
+  $('#playerCount').addEventListener('change', (e) => setPlayerCount(e.target.value));
+  $('#autoAdvance').addEventListener('change', (e) => {
+    state.settings.autoAdvance = e.target.checked;
+    clearTimeout(silenceTimer);turnHasSpeech=false;
+    save();
+    renderRecorder();
+    toast(e.target.checked ? '已开启「过麦」切人' : '已关闭自动切人', 'info', 1600);
+  });
+
+  const manual = $('#manualInput');
+  manual.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    const value = manual.value;
+    if (!value.trim()) return;
+    const sp = commitSpeech(value, 'manual');
+    if (sp) {
+      manual.value = '';
+      const who = sp.playerId ? displayName(playerById(sp.playerId)) : '待归属';
+      toast(`已补录到 ${who}`, 'success', 1400);
+    }
+  });
+
+  $('#playersGrid').addEventListener('click', (e) => {
+    const role=e.target.closest('[data-role-player]');
+    if(role){e.stopPropagation();openRoleModal(role.dataset.rolePlayer);return;}
+    const aliveBtn = e.target.closest('[data-alive]');
+    if (aliveBtn) { e.stopPropagation(); toggleAlive(aliveBtn.dataset.alive); return; }
+    const card = e.target.closest('.player');
+    if (card) setActiveSpeaker(card.dataset.player);
+  });
+  $('#playersGrid').addEventListener('dblclick', (e) => {
+    const card = e.target.closest('.player');
+    if (card && !e.target.closest('button')) beginRename(card.dataset.player);
+  });
+
+  $('#speechList').addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-assign]');
+    if (sel) assignSpeech(sel.dataset.assign, sel.value || null);
+  });
+  $('#speechList').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) { deleteSpeech(del.dataset.del); return; }
+    const ref = e.target.closest('mark.ref');
+    if (ref) setActiveSpeaker(ref.dataset.ref);
+  });
+
+  $('#suspicionList').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-sus]');
+    if (!row) return;
+    const id = row.dataset.sus;
+    focusPlayerId = focusPlayerId === id ? null : id;
+    renderSuspicion();
+    renderEvidence();
+  });
+  $('#evidenceToolbar').addEventListener('click', (e) => {
+    if (e.target.closest('[data-clear-focus]')) {
+      focusPlayerId = null;
+      renderSuspicion();
+      renderEvidence();
+    }
+  });
+  $('#evidenceList').addEventListener('click', (e) => {
+    const q = e.target.closest('[data-goto]');
+    if (q && q.dataset.goto) focusSpeech(q.dataset.goto);
+  });
+
+  $('#rosterBtn').addEventListener('click', openRosterModal);
+  $('#applyRosterBtn').addEventListener('click', () => {
+    const names = parseRosterText($('#rosterInput').value);
+    if (!names.length) { toast('没有解析到名字', 'warn'); return; }
+    applyRosterNames(names);
+    closeModal('rosterModal');
+  });
+  $('#importBtn').addEventListener('click', openImportModal);
+  $('#applyImportBtn').addEventListener('click', () => {
+    importLines($('#importInput').value);
+    $('#importInput').value = '';
+    closeModal('importModal');
+  });
+  $('#ocrBtn').addEventListener('click', () => {
+    $('#ocrStatus').textContent = '首次识别需联网加载 OCR 库。';
+    openModal('ocrModal');
+  });
+  $('#runOcrBtn').addEventListener('click', runOcr);
+  $('#applyOcrBtn').addEventListener('click', applyOcrNames);
+
+  $('#clearHistoryBtn').addEventListener('click', () => {
+    if (!history.length) return;
+    if (!confirm('确定清空全部对局记录？')) return;
+    history = [];
+    persistHistory();
+    renderHistory();
+    toast('已清空对局记录', 'info');
+  });
+  $('#exportHistoryBtn').addEventListener('click', exportHistory);
+  $('#historyList').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-del-history]');
+    if (btn) deleteHistory(btn.dataset.delHistory);
+  });
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-close]');
+    if (btn) closeModal(btn.dataset.close);
+    const modal = e.target.closest('.modal');
+    if (modal && e.target === modal) closeModal(modal.id);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || e.target.isContentEditable;
+    if (e.key === 'Escape') {
+      const open = $('.modal.open');
+      if (open) closeModal(open.id);
+      return;
+    }
+    if (typing) return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      toggleMic();
+      return;
+    }
+    if (/^[0-9]$/.test(e.key)) {
+      const seat = e.key === '0' ? 10 : Number(e.key);
+      const p = playerBySeat(seat);
+      if (p) setActiveSpeaker(p.id);
+      return;
+    }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); moveSpeaker(-1); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); moveSpeaker(1); }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && wantListen) requestWakeLock();
+  });
+
+  window.addEventListener('hashchange', () => {
+    const tab = (location.hash || '').replace('#', '');
+    if (['live', 'map', 'players', 'analysis'].includes(tab)) setTab(tab, { skipHash: true });
+  });
+}
+
+function init() {
+  loadState();
+  if (!state.players.length) {
+    state.players = buildPlayers(8);
+    state.activeSpeakerId = state.players[0].id;
+  }
+  if (!state.settings.scene) {
+    state.settings.scene = isMobileLayout() ? 'phone_second' : 'pc';
+  }
+  const sel = $('#playerCount');
+  sel.innerHTML = Array.from({ length: 13 }, (_, i) => i + 4)
+    .map(n => `<option value="${n}">${n} 人</option>`).join('');
+  sel.value = String(state.players.length);
+
+  bindEvents();
+  $('#locationInput').value=(state.settings.customLocations[state.settings.mapId]||[]).map(x=>x.name+'='+x.aliases.join(',')).join('\n');
+  const hashTab = (location.hash || '').replace('#', '');
+  setTab(['live', 'map', 'players', 'analysis'].includes(hashTab) ? hashTab : 'live');
+  analysis = analyzeAll();
+  lastAnalysisAt = Date.now();
+  renderAll();
+
+  setInterval(() => {
+    if (state.meetingActive) {
+      $('#timerChip').textContent = fmtDur(Date.now() - (state.startedAt || Date.now()));
+    }
+  }, 1000);
+
+  if (state.meetingActive) {
+    toast('检测到未结束的会议记录，已恢复', 'info', 2200);
+  }
+}
+
+window.GGD = {
+  get state() { return state; },
+  get analysis() { return analysis; },
+  commitSpeech,
+  exportCurrentGame,
+  importCurrentGame,
+  setTab
+};
+
+document.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+</body>
+</html>
