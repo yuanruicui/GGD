@@ -1,0 +1,25 @@
+# 在 Render 独立运行语音后端，前端继续使用现有 Vercel 网站。
+# 密钥与访问口令由部署时填写，不写入 Git。
+services:
+  - type: web
+    name: ggd-speech
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile.asr
+    dockerContext: .
+    healthCheckPath: /
+    autoDeployTrigger: 'off'
+    envVars:
+      - key: DOUBAO_API_KEY
+        sync: false
+      - key: ASR_PASSWORD
+        sync: false
+      - key: DOUBAO_RESOURCE_ID
+        value: volc.seedasr.sauc.duration
+      - key: ASR_ALLOWED_ORIGINS
+        value: https://ggd-xianggu.vercel.app
+      - key: ASR_BIND
+        value: 0.0.0.0
+      - key: PORT
+        value: '10000'

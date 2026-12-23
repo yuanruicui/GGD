@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import sys
 import unittest
+from types import SimpleNamespace
 
 from aiohttp import web, WSMsgType, WSServerHandshakeError
 from aiohttp.test_utils import TestServer, TestClient
@@ -54,6 +55,14 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(legacy['X-Api-App-Key'], 'fixture-app')
         with self.assertRaises(ValueError):
             server.credentials({})
+
+    def test_hosted_origin_requires_configured_or_platform_origin(self):
+        env = {'ASR_ALLOWED_ORIGINS': 'https://ggd-xianggu.vercel.app',
+               'RENDER_EXTERNAL_URL': 'https://example.onrender.com/'}
+        for origin in ['https://ggd-xianggu.vercel.app', 'https://example.onrender.com']:
+            self.assertTrue(server.origin_allowed(SimpleNamespace(headers={'Origin': origin}, host='other.invalid'), env))
+        for origin in ['', 'null', 'https://other.invalid']:
+            self.assertFalse(server.origin_allowed(SimpleNamespace(headers={'Origin': origin}, host='other.invalid'), env))
 
 
 class RelayTests(unittest.IsolatedAsyncioTestCase):
