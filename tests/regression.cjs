@@ -15,7 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
- cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
+ cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
  composeOcrRoster,setOcrResults,loadSelfProfile,saveSelfProfile,refreshOcrRoster,get selfProfile(){return selfProfile},setSelfProfile(p){selfProfile=p},get ocrRows(){return ocrPreviewRows},get ocrRawResults(){return ocrRawResults}
@@ -522,6 +522,25 @@ test('续接期间结束会议，要等两路定稿；迟到消息不能污染�
   f.sockets[0].message({type:'done'});assert.equal(ended,1);assert.equal(t.state.speeches.length,1);
   t.newGame();next.message({type:'result',utterances:[{text:'迟到',start_time:0,end_time:500,definite:true}]});assert.equal(t.state.speeches.length,0);
 });
+test('共享音轨静音只提示不停止，有声音后恢复反馈',()=>{
+  t.state.settings.audioSource='shared';const f=cloudFixture();f.s.signalAt-=9000;
+  f.s.processor.port.onmessage({data:{pcm:'silence',rms:0}});
+  assert(elements.get('#cloudLevel').textContent.includes('暂未检测到声音'));
+  assert(!elements.get('#cloudLevel').textContent.includes('靠近电脑音箱'));assert(t.listening);
+  f.s.processor.port.onmessage({data:{pcm:'speech',rms:.1}});
+  assert(elements.get('#cloudLevel').textContent.includes('已检测到声音'));assert(t.listening);
+});
+test('平台提示匹配实际来源，豆包电脑模式不会误提示手机外放',()=>{
+  const ua=ctx.navigator.userAgent;
+  try{
+    t.state.settings.asrProvider='doubao';t.state.settings.audioSource='shared';
+    ctx.navigator.userAgent='Macintosh Chrome/159';t.renderAll();
+    assert(elements.get('#audioHelp').textContent.includes('屏幕与系统音频录制'));
+    assert(!elements.get('#audioHelp').textContent.includes('手机靠近音箱'));
+    ctx.navigator.userAgent='Windows NT 10.0 Chrome/159';assert(t.audioInputHelp().includes('Windows'));
+    t.selectScene('pc_phone');assert(t.audioInputHelp().includes('手机靠近音箱'));
+  }finally{ctx.navigator.userAgent=ua;}
+});
 test('续接超时停止全部连接和采音，已确认内容保留',()=>{
   const f=cloudFixture();f.sockets[0].message({type:'result',utterances:[{text:'已确认',start_time:0,end_time:500,definite:true}]});
   timers.get(f.s.current.rollover).fn();const connecting=f.s.channels.at(-1);timers.get(connecting.timer).fn();
@@ -586,7 +605,7 @@ test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
   let closed=0,stopped=0;const track=()=>({kind:'audio',readyState:'live',stop(){stopped++;this.readyState='ended'},addEventListener(){}});
   const sourceTrack=track(),outputTrack=track();
   const parameter=()=>({value:0,setTargetAtTime(){}});
-  const audioNode=()=>({connect(next){return next}});
+  const audioNode=()=>({connect(next){return next},disconnect(){}});
   ctx.AudioContext=class {
     createMediaStreamSource(){return audioNode()}createBiquadFilter(){return {...audioNode(),frequency:parameter()}}
     createGain(){return {...audioNode(),gain:parameter()}}
@@ -594,14 +613,54 @@ test('通用OCR输入使用BGR通道、高48、归一化与零补边',()=>{
     createMediaStreamDestination(){return {...audioNode(),stream:{getAudioTracks:()=>[outputTrack],getTracks:()=>[outputTrack]}}}
     resume(){return Promise.resolve()}close(){closed++;return Promise.resolve()}
   };
-  ctx.navigator.mediaDevices={getDisplayMedia:async()=>({getTracks:()=>[sourceTrack],getAudioTracks:()=>[sourceTrack]})};
+  let displayOptions;
+  ctx.navigator.mediaDevices={getDisplayMedia:async options=>{displayOptions=options;return {getTracks:()=>[sourceTrack],getAudioTracks:()=>[sourceTrack]}}};
   t.reset();t.state.settings.audioSource='shared';t.startMic();const r=t.recog;let received;
   r.start=track=>{received=track;r.onstart()};await new Promise(setImmediate);
   assert.equal(received,outputTrack);assert.notEqual(received,sourceTrack);assert.equal(t.audioSession.gain.gain.value,2);
+  assert.equal(displayOptions.systemAudio,'include');assert.equal(displayOptions.audio.suppressLocalAudioPlayback,false);
   t.stopMic();assert.equal(closed,1);assert.equal(stopped,2);passed++;console.log('PASS 共享输入增强后的音轨真正传入识别，停止释放全部资源');
   ctx.navigator.mediaDevices={getDisplayMedia:async()=>({getTracks:()=>[track()],getAudioTracks:()=>[]})};
   t.reset();t.state.settings.audioSource='shared';t.startMic();await new Promise(setImmediate);
   assert.equal(t.listening,false);assert(elements.get('#recStatus').textContent.includes('没有音轨'));passed++;console.log('PASS 无共享音轨明确报错');
+  for(const platform of ['Macintosh','Windows NT 10.0']){
+    ctx.navigator.userAgent=platform+' Chrome/159.0';
+    t.reset();const f=cloudFixture();t.stopMic();t.reset();
+    ctx.AudioContext.prototype.audioWorklet={addModule:async()=>{}};
+    const audio=track(),video=track();video.kind='video';video.getSettings=()=>({displaySurface:'monitor'});
+    const ended={};audio.addEventListener=(_,fn)=>ended.audio=fn;video.addEventListener=(_,fn)=>ended.video=fn;
+    ctx.navigator.mediaDevices={getDisplayMedia:async options=>{displayOptions=options;return {getTracks:()=>[audio,video],getAudioTracks:()=>[audio],getVideoTracks:()=>[video]}}};
+    t.state.settings.asrProvider='doubao';t.state.settings.audioSource='shared';
+    elements.get('#asrServer').value='https://fixture';elements.get('#asrPassword').value='fixture-password';
+    await t.startCloudRecognition();const ws=f.sockets.at(-1);
+    assert.equal(f.sockets.length,2);assert.equal(displayOptions.systemAudio,'include');
+    assert.equal(displayOptions.windowAudio,'system');assert.equal(displayOptions.video.displaySurface,'monitor');
+    assert.equal(displayOptions.audio.suppressLocalAudioPlayback,false);
+    ws.onopen();ws.message({type:'ready'});ended.video();
+    assert(t.listening);assert.equal(audio.readyState,'ended');assert.equal(video.readyState,'ended');
+    ws.message({type:'result',utterances:[{text:'最后一句',start_time:0,end_time:500,definite:true}]});
+    ws.message({type:'done'});assert.equal(t.listening,false);assert.equal(t.state.speeches[0].text,'最后一句');
+    passed++;console.log('PASS '+platform+' 豆包共享无需麦克风权限，停止共享画面保留末句');
+  }
+  for(const surface of ['browser','monitor']){
+    const audio=track(),video=track();video.getSettings=()=>({displaySurface:surface});
+    ctx.navigator.mediaDevices={getDisplayMedia:async()=>({getTracks:()=>[audio,video],getAudioTracks:()=>surface==='browser'?[audio]:[],getVideoTracks:()=>[video]})};
+    await assert.rejects(()=>t.captureDesktopAudio(),surface==='browser'?/浏览器标签页/:/没有音轨/);
+    assert.equal(audio.readyState,'ended');assert.equal(video.readyState,'ended');
+    passed++;console.log('PASS 错误共享目标 '+surface+' 拒绝并释放所有音轨');
+  }
+  ctx.navigator.userAgent='Macintosh Chrome/159';
+  ctx.navigator.mediaDevices={getDisplayMedia:async()=>{throw Object.assign(Error('denied'),{name:'NotAllowedError'})}};
+  await assert.rejects(()=>t.captureDesktopAudio(),/屏幕与系统音频录制/);passed++;console.log('PASS Mac 拒绝授权给出系统权限路径');
+  t.reset();t.state.settings.asrProvider='doubao';t.state.settings.audioSource='shared';
+  elements.get('#asrServer').value='https://fixture';elements.get('#asrPassword').value='fixture-password';
+  ctx.navigator.mediaDevices={getDisplayMedia:()=>new Promise(resolve=>finishPermission=resolve)};
+  const pendingCloud=t.startCloudRecognition();t.stopMic();
+  const lateAudio=track(),lateVideo=track();lateVideo.getSettings=()=>({displaySurface:'monitor'});
+  finishPermission({getTracks:()=>[lateAudio,lateVideo],getAudioTracks:()=>[lateAudio],getVideoTracks:()=>[lateVideo]});await pendingCloud;
+  assert.equal(lateAudio.readyState,'ended');assert.equal(lateVideo.readyState,'ended');assert(!t.listening);
+  passed++;console.log('PASS 豆包共享取消后迟到授权释放声音和画面');
+  delete ctx.WebSocket;delete ctx.AudioWorkletNode;
   ctx.navigator.userAgent=originalUA;delete ctx.AudioContext;delete ctx.navigator.mediaDevices;
   t.reset();say(3,'我是工程师，我在餐厅');t.state.activeSpeakerId=t.state.players[2].id;
   let exported;ctx.URL={createObjectURL(blob){exported=blob;return 'blob:test'},revokeObjectURL(){}};

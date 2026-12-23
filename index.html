@@ -834,12 +834,12 @@ input,select,textarea{outline:none}
           <label for="audioSource">声音来源</label>
           <select id="audioSource">
             <option value="enhanced">增强麦克风 / 虚拟音频输入</option>
-            <option value="shared">共享游戏声音（需勾选共享音频）</option>
+            <option value="shared">电脑内部声音 / GGD（戴耳机可用）</option>
             <option value="browser">兼容模式：浏览器默认麦克风</option>
           </select>
           <label for="audioGain">轻声增益 <output id="audioGainLabel">2×</output></label>
           <input id="audioGain" type="range" min="1" max="6" step="0.5" value="2" aria-label="轻声增益">
-          <div class="tip" id="audioHelp">增强输入需要桌面 Chrome / Edge 135+。戴耳机时请共享游戏音轨，或把系统声音路由到默认虚拟输入。增益不能还原丢失的发音。</div>
+          <div class="tip" id="audioHelp"></div>
         </details>
         <div class="rec-mobile-nav">
           <button class="btn sm" id="mobilePrevBtn">‹ 上一位</button>
@@ -1120,7 +1120,7 @@ input,select,textarea{outline:none}
     <div class="modal-body">
       <div class="scene-card" role="button" tabindex="0" data-scene="pc">
         <span class="scene-radio"></span>
-        <div><h4>电脑玩 · 本机自动记录</h4><p>游戏和本页在同一台电脑。开始本轮自动占用麦克风转写，三栏同屏。</p></div>
+        <div><h4>电脑玩 · 本机自动记录</h4><p>游戏和本页在同一台电脑。戴耳机可选「电脑内部声音 / GGD」共享系统音频，也支持麦克风。</p></div>
       </div>
       <div class="scene-card" role="button" tabindex="0" data-scene="pc_phone">
         <span class="scene-radio"></span>
@@ -1158,7 +1158,7 @@ input,select,textarea{outline:none}
       <div class="help-list">
         <div>
           <div class="help-k">电脑玩</div>
-          Steam 游戏语音不会自动送入网页。外放可由麦克风收音；戴耳机时需把系统/游戏音频通过虚拟声卡设为浏览器默认输入，或用备用设备收外放。建议 Chrome / Edge。普通麦克风可能只录到你自己。
+          戴耳机时选择「电脑内部声音 / GGD」，开始后选整个屏幕并勾选共享系统音频，不要选网页标签页。Mac 建议新版 Chrome，首次需允许系统的屏幕与系统音频录制；Windows 建议新版 Chrome / Edge。系统音频可能包含其他应用；页面只上传声音，不上传画面。没有系统音频选项时请更新浏览器和系统，或配置默认虚拟音频输入。
         </div>
         <div>
           <div class="help-k">电脑玩 · 手机麦克风记录</div>
@@ -1679,8 +1679,49 @@ function toast(msg, type = 'info', ms = 2600) {
 
 // ==================== 录音与转写 ====================
 function speechSupported() {
-  if(state.settings.asrProvider==='doubao')return !!(window.WebSocket&&(window.AudioContext||window.webkitAudioContext)&&navigator.mediaDevices?.getUserMedia);
+  if(state.settings.asrProvider==='doubao')return !!(window.WebSocket&&(window.AudioContext||window.webkitAudioContext)&&navigator.mediaDevices?.[state.settings.audioSource==='shared'?'getDisplayMedia':'getUserMedia']);
   return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+function desktopAudioPlatform() {
+  const ua=navigator.userAgent||'';
+  if(/Android|iPhone|iPad|Mobile/.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>1))return 'mobile';
+  return /Mac/.test(ua)?'mac':/Windows/.test(ua)?'windows':'other';
+}
+function sharedAudioHelp() {
+  const platform=desktopAudioPlatform();
+  if(platform==='mobile')return '手机无法直接读取电脑游戏声音。请在电脑 Chrome / Edge 中打开网页，或选择「电脑玩 · 手机收音记录」并让电脑外放。';
+  const platformHelp=platform==='mac'
+    ?'Mac 建议使用最新版 Chrome（141+，macOS 14.2+），在系统设置 → 隐私与安全性 → 屏幕与系统音频录制中允许浏览器；Safari 不支持此方式。'
+    :platform==='windows'?'Windows 请用最新版 Chrome / Edge。':'请用支持系统声音共享的桌面 Chrome / Edge。';
+  return platformHelp+' 开始时选「整个屏幕」，开启「共享系统音频 / 同时共享音频」，不要选浏览器标签页。可以戴耳机；系统音频可能包含其他应用声音，建议关闭音乐和通知。页面只上传音频，不上传画面。';
+}
+function audioInputHelp() {
+  if(state.settings.scene==='pc_phone')return '当前使用手机麦克风。电脑请外放声音，手机靠近音箱；戴耳机时手机无法直接听到队友。保持页面前台，锁屏或切应用可能中断转写。';
+  if(state.settings.audioSource==='shared')return sharedAudioHelp();
+  return '当前采集麦克风'+(state.settings.audioSource==='enhanced'?' / 系统默认虚拟音频输入':'')+'。电脑戴耳机时，要记录队友请改选「电脑内部声音 / GGD」。'+(state.settings.asrProvider==='doubao'?'豆包模式支持轻声增益与限幅。':'增强输入需要桌面 Chrome / Edge 135+。');
+}
+function audioPermissionError(e,shared) {
+  if(shared&&['NotAllowedError','NotReadableError','AbortError'].includes(e.name))return '共享已取消或系统未允许采音。'+sharedAudioHelp();
+  return e.name==='NotAllowedError'?'麦克风权限被拒绝，请允许后重试':e.message||'声音采集失败';
+}
+async function captureDesktopAudio() {
+  if(desktopAudioPlatform()==='mobile'||!navigator.mediaDevices?.getDisplayMedia)
+    throw Error(sharedAudioHelp());
+  let stream;
+  try{
+    // 音频选项只是提示；最终以用户授权后实际返回的音轨为准。
+    stream=await navigator.mediaDevices.getDisplayMedia({
+      video:{displaySurface:'monitor'},
+      audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,suppressLocalAudioPlayback:false},
+      systemAudio:'include',windowAudio:'system',monitorTypeSurfaces:'include',
+      selfBrowserSurface:'exclude',surfaceSwitching:'exclude',preferCurrentTab:false
+    });
+    if(stream.getVideoTracks?.().some(t=>t.getSettings?.().displaySurface==='browser'))
+      throw Error('选中了浏览器标签页，无法收到 GGD 客户端声音。请重试，选择「整个屏幕」并勾选共享系统音频。');
+    if(!stream.getAudioTracks().length)throw Error('共享内容没有音轨。'+sharedAudioHelp());
+    return stream;
+  }catch(e){stream?.getTracks().forEach(t=>t.stop());throw Error(audioPermissionError(e,true));}
 }
 
 let cloudSession=null;
@@ -1816,6 +1857,7 @@ function connectCloudChannel(s) {
 }
 function setupCloudAudio(s) {
   const active=()=>cloudSession===s&&wantListen;
+  s.signalAt=Date.now();
   s.input=s.context.createMediaStreamSource(s.stream);
   const highpass=s.context.createBiquadFilter();highpass.type='highpass';highpass.frequency.value=80;
   s.gain=s.context.createGain();s.gain.gain.value=state.settings.audioGain;
@@ -1828,10 +1870,13 @@ function setupCloudAudio(s) {
     if(ws.bufferedAmount>64000){completeCloud(s,'网络发送积压，请改善网络后重试；未发送音频已丢弃');return;}
     ws.send(event.data.pcm);
     const db=20*Math.log10(Math.max(event.data.rms,1e-6));
-    $('#cloudLevel').textContent='输入音量：'+Math.round(db)+' dBFS'+(db<-45?' · 偏轻，请靠近电脑音箱':db>-3?' · 偏响，请降低增益':'');
+    if(db>-55)s.signalAt=Date.now();
+    const shared=state.settings.audioSource==='shared';
+    const signal=db>-55?' · 已检测到声音':Date.now()-s.signalAt>=8000
+      ?(shared?' · 暂未检测到声音，请让 GGD 播放声音并检查共享音频开关':' · 暂未检测到声音，请检查麦克风'):' · 等待声音';
+    $('#cloudLevel').textContent=(shared?'系统音轨已连接':'麦克风已连接')+' · '+Math.round(db)+' dBFS'+signal+(db>-3?' · 偏响，请降低增益':'');
   };
   s.input.connect(highpass).connect(s.gain).connect(limiter).connect(s.processor).connect(s.context.destination);
-  s.stream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{if(active()&&!s.finishing)completeCloud(s,'麦克风或共享音频已断开，请重新开启');}));
   requestWakeLock();
 }
 async function startCloudRecognition() {
@@ -1840,7 +1885,7 @@ async function startCloudRecognition() {
   try{url=cloudSocketUrl($('#asrServer').value.trim());}catch(e){failAudio(e.message);return;}
   const password=$('#asrPassword').value;
   if(!password){failAudio('请填写后端服务访问口令；不要填写豆包 API Key');return;}
-  if(!speechSupported()){failAudio('浏览器无法采集声音，请使用新版 Safari / Chrome / Edge');return;}
+  if(!speechSupported()){failAudio(state.settings.audioSource==='shared'?sharedAudioHelp():'浏览器无法采集声音，请使用新版 Safari / Chrome / Edge');return;}
   if(!state.meetingActive)beginMeeting();
   const s={round:state.meeting,url,password,channels:[],ready:false,finishing:false};
   cloudSession=s;wantListen=true;lastRecordError='';renderRecorder();
@@ -1849,18 +1894,25 @@ async function startCloudRecognition() {
     const AC=window.AudioContext||window.webkitAudioContext;
     try{s.context=new AC({sampleRate:16000});}catch(_){s.context=new AC();}
     const resumed=s.context.resume();
+    resumed.catch(()=>{});
     const stream=state.settings.audioSource==='shared'
-      ?await navigator.mediaDevices.getDisplayMedia({video:true,audio:true})
+      ?await captureDesktopAudio()
       :await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:false,noiseSuppression:true,autoGainControl:true},video:false});
     if(!active()){stream.getTracks().forEach(t=>t.stop());return;}
-    s.stream=stream;await resumed;
+    s.stream=stream;
+    stream.getTracks().forEach(t=>t.addEventListener('ended',()=>{
+      if(!active()||s.finishing)return;
+      if(s.ready){toast('声音共享或设备已断开，正在收尾；结束后可重新开启','warn');finishCloudRecording();}
+      else completeCloud(s,'声音共享或设备已断开，请重新开启');
+    }));
+    await resumed;
     if(!stream.getAudioTracks().length)throw Error('没有音轨，请确认麦克风或共享音频');
     if(!s.context.audioWorklet)throw Error('浏览器不支持音频处理，请更新浏览器');
     const moduleUrl=URL.createObjectURL(new Blob([CLOUD_WORKLET],{type:'text/javascript'}));
     try{await s.context.audioWorklet.addModule(moduleUrl);}finally{URL.revokeObjectURL(moduleUrl);}
     if(!active())return;
     connectCloudChannel(s);
-  }catch(e){if(active())completeCloud(s,e.name==='NotAllowedError'?'麦克风权限被拒绝，请允许后重试':e.message||'声音采集失败');}
+  }catch(e){if(active())completeCloud(s,audioPermissionError(e,state.settings.audioSource==='shared'));}
 }
 
 function trackRecognitionSupported() {
@@ -1897,10 +1949,10 @@ async function prepareAudio(r, generation) {
     if (!navigator.mediaDevices) throw Error('无法获取音频，请通过 HTTPS 或 localhost 打开');
     const shared = state.settings.audioSource === 'shared';
     session.stream = shared
-      ? await navigator.mediaDevices.getDisplayMedia({video:true,audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},systemAudio:'include'})
+      ? await captureDesktopAudio()
       : await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
     if (generation !== audioGeneration || !wantListen || recog !== r) { disposeAudio(session); return; }
-    if (!session.stream.getAudioTracks().length) throw Error('共享内容没有音轨。请勾选“共享音频”；Steam 在 macOS 上可能需要虚拟音频输入');
+    if (!session.stream.getAudioTracks().length) throw Error('输入没有音轨，请检查声音设备');
     const AC = window.AudioContext || window.webkitAudioContext;
     session.context = new AC();
     const input = session.context.createMediaStreamSource(session.stream);
@@ -1921,7 +1973,7 @@ async function prepareAudio(r, generation) {
   } catch(e) {
     disposeAudio(session);
     if (generation !== audioGeneration || recog !== r) return;
-    failAudio(e.name==='NotAllowedError' ? '声音权限被拒绝或共享已取消，请重新开启记录' : e.message || '声音输入启动失败');
+    failAudio(audioPermissionError(e,state.settings.audioSource==='shared'));
   }
 }
 
@@ -2268,7 +2320,7 @@ function renderRecorder() {
     } else if (wantListen) {
       hint.textContent = '正在聆听…说完一句会自动落库；识别错人时点一下对应席位即可。';
     } else {
-      hint.textContent = '同一玩家可连续说多句；句尾说「过麦」切下一位，也可点席位。Steam 耳机语音需要配置系统音频输入，普通麦克风可能只听到你自己。';
+      hint.textContent = '同一玩家可连续说多句；句尾说「过麦」切下一位，也可点席位。戴耳机记录队友时，声音来源请选择「电脑内部声音 / GGD」并授权共享系统音频。';
     }
   }
 
@@ -2300,8 +2352,7 @@ function renderRecorder() {
   $('#asrHint').textContent = speechSupported() ? '' : '· 语音识别不可用';
   $('#audioSource').value = state.settings.audioSource;
   $('#audioSource').disabled = wantListen || state.settings.scene==='pc_phone';
-  $('#audioHelp').textContent=state.settings.scene==='pc_phone'?'当前使用手机麦克风。电脑请外放声音，手机靠近音箱；戴耳机时手机无法直接听到队友。保持页面前台，锁屏或切应用可能中断转写。':'增强输入需要桌面 Chrome / Edge 135+。戴耳机时请共享游戏音轨，或把系统声音路由到默认虚拟输入。增益不能还原丢失的发音。';
-  if(state.settings.asrProvider==='doubao')$('#audioHelp').textContent='豆包云端：手机麦克风也支持下方增益与限幅。电脑请外放、手机靠近音箱并保持前台；输入音量偏轻时先调整距离。换昵称或地图后重新开麦以更新热词。';
+  $('#audioHelp').textContent=audioInputHelp();
   $('#audioGain').value = state.settings.audioGain;
   $('#audioGain').disabled = state.settings.audioSource === 'browser'&&state.settings.asrProvider!=='doubao';
   $('#audioGainLabel').textContent = state.settings.audioGain + '×';
