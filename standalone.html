@@ -206,10 +206,10 @@ input,select,textarea{outline:none}
 .player.order-before::before,.player.order-after::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--accent);border-radius:3px;pointer-events:none}
 .player.order-before::before{top:-4px}.player.order-after::after{bottom:-4px}
 .p-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.p-line{display:flex;align-items:center;gap:6px;min-width:0}
+.p-line{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap}
 .p-name{font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
 .p-seatnum{font-size:10px;color:var(--muted);font-family:var(--mono);flex:none}
-.p-claim{font-size:10px;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:120px}
+.p-claim{font-size:10px;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-basis:100%;max-width:100%}
 .p-score{
   font-family:var(--mono);font-size:11px;font-weight:600;
   padding:1px 5px;border-radius:4px;flex:none;
@@ -311,7 +311,7 @@ input,select,textarea{outline:none}
   position:sticky;top:0;z-index:2;
   display:flex;align-items:center;gap:8px;
   padding:8px 14px;
-  background:linear-gradient(var(--surface),rgba(15,19,27,.92));
+  background:var(--surface);
   backdrop-filter:blur(6px);
   font-size:10.5px;letter-spacing:.08em;color:var(--muted);
   border-bottom:1px solid var(--line);
@@ -667,7 +667,7 @@ input,select,textarea{outline:none}
   .col-players,.col-live,.col-analysis{display:none}
   body[data-tab="live"] .col-live{display:flex}
   body[data-tab="players"] .col-players{display:flex}
-  body[data-tab="analysis"] .col-analysis{display:flex;grid-template-columns:1fr;gap:12px}
+  body[data-tab="analysis"] .col-analysis{display:flex;grid-template-columns:1fr;gap:12px;align-items:stretch}
   .players-grid{
     display:grid;grid-template-columns:1fr 1fr;gap:7px;
     max-height:none;overflow:visible;padding:8px;
@@ -808,7 +808,10 @@ summary{cursor:pointer}
   .s-meta{flex-wrap:wrap;row-gap:4px}.s-tools{width:100%;margin-left:0}
   .topbar{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
   .app{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
-  .players-grid{grid-template-columns:1fr}
+  .players-grid{display:flex;flex-direction:column}
+  .player.order-before::before,.player.order-after::after{left:0;right:0;width:auto;height:3px}
+  .player.order-before::before{top:-4px;bottom:auto}
+  .player.order-after::after{bottom:-4px;top:auto}
   .player{min-height:64px}.p-claim{max-width:none}
   .field input,.field select,.field textarea,.ocr-row input{min-height:44px}
 }
@@ -3688,7 +3691,7 @@ function renderSuspicion() {
         <div class="sus-rank">${String(i + 1).padStart(2, '0')}</div>
         <div class="sus-main">
           <div class="sus-top">
-            <span class="sus-name" style="color:${p.color}">${esc(displayName(p))}<span class="seat"> ${p.seat}号</span></span>
+            <span class="sus-name">${esc(displayName(p))}<span class="seat"> ${p.seat}号</span></span>
             <span class="sus-score ${tier}">${score}</span>
           </div>
           <div class="sus-bar"><i class="${tier}" style="width:${Math.min(100, Math.round(score / maxScore * 100))}%"></i></div>
