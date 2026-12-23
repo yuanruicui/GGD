@@ -12,7 +12,7 @@ const ctx={console,document,navigator:{},location:{hash:''},confirm:()=>true,Blo
 ctx.window=ctx;ctx.matchMedia=()=>({matches:false});ctx.scrollTo=()=>{};
 const inject=`window.TEST={
  reset(){state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();renderAll();},
- get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,
+ get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,
@@ -46,6 +46,53 @@ test('连续转写不会一句换一个人；过麦只切一次',()=>{
   assert.equal(t.state.activeSpeakerId,first);assert.equal(t.state.speeches[1].playerId,first);
   t.commitSpeech('我在厨房，过麦','mic');assert.equal(t.state.speeches[2].playerId,first);
   assert.equal(t.state.activeSpeakerId,t.state.players[1].id);assert.equal(t.state.speeches[2].text,'我在厨房');
+});
+test('拖动只改变本轮顺序，座位身份历史保持；过麦按新顺序',()=>{
+  say(1,'我是工程师，我在厨房');
+  const players=JSON.stringify(t.state.players),speech=JSON.stringify(t.state.speeches),active=t.state.activeSpeakerId;
+  assert(t.reorderSpeaker(t.state.players[4].id,t.state.players[1].id));
+  assert.equal(t.speakersInOrder().map(p=>p.seat).join(','),'1,5,2,3,4,6,7,8');
+  assert.equal(t.state.activeSpeakerId,active);assert.equal(JSON.stringify(t.state.players),players);assert.equal(JSON.stringify(t.state.speeches),speech);
+  assert(elements.get('#playersGrid').innerHTML.indexOf('data-player="'+t.state.players[4].id+'"')<elements.get('#playersGrid').innerHTML.indexOf('data-player="'+t.state.players[1].id+'"'));
+  assert(elements.get('#speakerStrip').innerHTML.indexOf('data-strip="'+t.state.players[4].id+'"')<elements.get('#speakerStrip').innerHTML.indexOf('data-strip="'+t.state.players[1].id+'"'));
+  t.commitSpeech('过麦','mic');assert.equal(t.state.activeSpeakerId,t.state.players[4].id);
+  assert.equal(t.normalizeGame(t.state).turnOrder.join(','),t.state.turnOrder.join(','));
+});
+test('下一轮拖首位可以开轮，结束后顺序重新设置且旧轮归属不变',()=>{
+  say(1,'我在厨房');const id=t.state.speeches[0].playerId;t.endMeeting();
+  assert.equal(t.state.turnOrder.length,0);
+  assert(t.reorderSpeaker(t.state.players[4].id,t.state.players[0].id));assert.equal(t.state.activeSpeakerId,t.state.players[4].id);
+  t.beginMeeting();assert.equal(t.state.meeting,2);t.commitSpeech('我在餐厅','manual');
+  assert.equal(t.state.speeches[1].playerId,t.state.players[4].id);assert.equal(t.state.speeches[0].playerId,id);
+  t.endMeeting();t.beginMeeting();assert.equal(t.state.activeSpeakerId,null);assert(t.reorderSpeaker(t.state.players[6].id,t.state.players[0].id));assert.equal(t.state.meeting,3);assert.equal(t.state.activeSpeakerId,t.state.players[6].id);
+});
+test('拖到目标后方、无效拖动和出局玩家边界',()=>{
+  const ids=t.state.players.map(p=>p.id);
+  assert(t.reorderSpeaker(ids[0],ids[2],true));assert.equal(t.speakersInOrder().map(p=>p.seat).join(','),'2,3,1,4,5,6,7,8');
+  const order=t.state.turnOrder;assert(!t.reorderSpeaker(ids[0],ids[2],true));assert.equal(t.state.turnOrder,order);
+  assert(!t.reorderSpeaker(ids[0],ids[0]));assert(!t.reorderSpeaker('missing',ids[1]));
+  t.toggleAlive(ids[3]);assert(!t.reorderSpeaker(ids[3],ids[0]));assert(!t.reorderSpeaker(ids[0],ids[3]));
+  assert.equal(t.playersInTurnOrder().at(-1).id,ids[3]);assert.equal(t.speakersInOrder().length,7);
+});
+test('手机指针捕获转移不会中断拖动，取消时不修改顺序',()=>{
+  const wrap=elements.get('#playersGrid'),events={},documentEvents={},restore=[];
+  const replace=(obj,key,value)=>{const old=obj[key];restore.push(()=>{if(old===undefined)delete obj[key];else obj[key]=old});obj[key]=value;};
+  const ids=t.state.players.map(p=>p.id),source={dataset:{player:ids[0]}},target={dataset:{player:ids[2]},getBoundingClientRect:()=>({left:100,width:100,top:80,height:50}),classList:{add(){}}};
+  const handle={closest:s=>s==='[data-order-handle]'?handle:s==='.player'?source:null};
+  replace(wrap,'addEventListener',(type,fn)=>events[type]=fn);replace(document,'addEventListener',(type,fn)=>documentEvents[type]=fn);
+  replace(ctx,'addEventListener',()=>{});replace(ctx,'getComputedStyle',()=>({display:'grid'}));
+  replace(wrap,'setPointerCapture',()=>{});replace(wrap,'hasPointerCapture',()=>false);replace(wrap,'contains',()=>true);
+  replace(wrap,'querySelectorAll',()=>[]);
+  replace(wrap,'getBoundingClientRect',()=>({top:0,bottom:400}));replace(document,'elementFromPoint',()=>({closest:()=>target}));
+  try{
+    t.bindPlayerOrderDrag();
+    const event={target:handle,button:0,isPrimary:true,pointerType:'touch',pointerId:1,clientX:100,clientY:100,preventDefault(){}};
+    events.pointerdown(event);documentEvents.pointermove({...event,clientX:125});
+    events.lostpointercapture({...event,target:handle});
+    documentEvents.pointerup({...event,clientX:125});assert.equal(t.speakersInOrder().map(p=>p.seat).join(','),'2,1,3,4,5,6,7,8');
+    const order=t.state.turnOrder;events.pointerdown(event);documentEvents.pointermove({...event,clientX:180});
+    documentEvents.pointercancel(event);documentEvents.pointerup({...event,clientX:180});assert.equal(t.state.turnOrder,order);
+  }finally{restore.reverse().forEach(fn=>fn());}
 });
 test('自报座位优先；纯过麦不污染发言',()=>{
   t.commitSpeech('我这边3号，我是工程师','mic');assert.equal(t.state.speeches[0].playerId,t.state.players[2].id);

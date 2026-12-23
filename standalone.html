@@ -182,6 +182,12 @@ input,select,textarea{outline:none}
   flex:none;
 }
 .player.active .p-seat{background:var(--player-color);color:#08110f;border-color:transparent}
+.order-handle{touch-action:none;cursor:grab;user-select:none}
+.order-handle:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.order-handle:disabled{cursor:default}
+.player.order-dragging{opacity:.45}
+.player.order-before::before,.player.order-after::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--accent);border-radius:3px;pointer-events:none}
+.player.order-before::before{top:-4px}.player.order-after::after{bottom:-4px}
 .p-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .p-line{display:flex;align-items:center;gap:6px;min-width:0}
 .p-name{font-size:13px;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
@@ -633,6 +639,8 @@ input,select,textarea{outline:none}
     max-height:none;overflow:visible;padding:8px;
   }
   .player{min-width:0;flex:none;min-height:58px;padding:10px}
+  .player.order-before::before,.player.order-after::after{top:0;bottom:0;height:auto;width:3px}
+  .player.order-before::before{left:-4px;right:auto}.player.order-after::after{right:-4px;left:auto}
   .p-name{font-size:14px}
   .p-claim{max-width:96px}
   .roster-tools{grid-template-columns:1fr 1fr}
@@ -783,7 +791,8 @@ input,select,textarea{outline:none}
           <button class="btn sm ghost" id="prevSpeakerBtn">上一位</button>
           <button class="btn sm ghost" id="nextSpeakerBtn">下一位</button>
         </div>
-        <div class="roster-note">点击席位＝设为当前发言人；右侧圆点切换存活。名字留空时用座位号。</div>
+        <div class="roster-note">拖动号码调整本轮发言顺序，编号和历史不变。点格子切换发言人；圆点切换存活。手机在「玩家」页拖动。</div>
+        <div class="roster-note" id="orderStatus" role="status"></div>
       </div>
       <div class="panel"><div class="panel-head"><span class="panel-title">职业声明档案</span><span class="panel-sub">自报 ≠ 已证实</span></div><div id="roleBoard" class="role-board"></div></div>
     </aside>
@@ -1573,6 +1582,82 @@ function setActiveSpeaker(id, opts = {}) {
 function speakersInOrder() {
   const ordered=new Set(state.turnOrder);
   return [...state.turnOrder.map(playerById).filter(p=>p?.alive),...alivePlayers().filter(p=>!ordered.has(p.id))];
+}
+function playersInTurnOrder() {
+  return [...speakersInOrder(),...state.players.filter(p=>!p.alive)];
+}
+function reorderSpeaker(fromId,targetId,after=false) {
+  const list=speakersInOrder(),previous=list.map(p=>p.id);
+  const from=list.findIndex(p=>p.id===fromId),target=list.findIndex(p=>p.id===targetId);
+  if(from<0||target<0||from===target)return false;
+  const [player]=list.splice(from,1);
+  list.splice(list.findIndex(p=>p.id===targetId)+(after?1:0),0,player);
+  if(list.every((p,i)=>p.id===previous[i]))return false;
+  state.turnOrder=list.map(p=>p.id);
+  const keepSpeaker=state.meetingActive&&state.activeSpeakerId;
+  if(!keepSpeaker)state.activeSpeakerId=list[0].id;
+  save();renderPlayers();renderSpeakerStrip();renderRecorder();
+  $('#orderStatus').textContent=`已将 ${player.seat} 号移到第 ${list.indexOf(player)+1} 位。`+(keepSpeaker?'当前发言人保持不变。':'本轮从第一位开始。');
+  return true;
+}
+
+function bindPlayerOrderDrag() {
+  const wrap=$('#playersGrid');
+  let drag=null,suppressClick=false;
+  const clearMarks=()=>$$('.order-dragging,.order-before,.order-after',wrap).forEach(el=>el.classList.remove('order-dragging','order-before','order-after'));
+  function finish(commit=false) {
+    const current=drag;drag=null;
+    clearMarks();
+    if(!current)return;
+    if(wrap.hasPointerCapture?.(current.pointerId))wrap.releasePointerCapture(current.pointerId);
+    if(current.moved){suppressClick=true;setTimeout(()=>{suppressClick=false;},0);}
+    if(commit&&current.moved&&current.target&&current.players===state.players&&current.order===state.turnOrder&&current.meeting===state.meeting){
+      const scroll=wrap.scrollTop;
+      reorderSpeaker(current.id,current.target,current.after);
+      wrap.scrollTop=scroll;
+    }
+  }
+  function markTarget(e) {
+    clearMarks();drag.target=null;
+    wrap.querySelector(`[data-player="${drag.id}"]`)?.classList.add('order-dragging');
+    const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.player');
+    if(!target||!wrap.contains(target)||target.dataset.player===drag.id||!playerById(target.dataset.player)?.alive)return;
+    const rect=target.getBoundingClientRect(),grid=getComputedStyle(wrap).display==='grid';
+    drag.target=target.dataset.player;
+    drag.after=grid?e.clientX>rect.left+rect.width/2:e.clientY>rect.top+rect.height/2;
+    target.classList.add(drag.after?'order-after':'order-before');
+  }
+  wrap.addEventListener('pointerdown',e=>{
+    if(drag||e.button!==0||e.isPrimary===false)return;
+    const handle=e.target.closest('[data-order-handle]'),card=e.target.closest('.player');
+    if(!card||!playerById(card.dataset.player)?.alive)return;
+    if(!handle&&(e.pointerType!=='mouse'||e.target.closest('button,input,select,textarea')))return;
+    drag={id:card.dataset.player,pointerId:e.pointerId,x:e.clientX,y:e.clientY,moved:false,target:null,players:state.players,order:state.turnOrder,meeting:state.meeting};
+  });
+  document.addEventListener('pointermove',e=>{
+    if(!drag||e.pointerId!==drag.pointerId)return;
+    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6&&!drag.moved)return;
+    if(!drag.moved)wrap.setPointerCapture(e.pointerId);
+    drag.moved=true;e.preventDefault();
+    const rect=wrap.getBoundingClientRect();
+    if(wrap.scrollHeight>wrap.clientHeight)wrap.scrollTop+=e.clientY<rect.top+32?-16:e.clientY>rect.bottom-32?16:0;
+    else if(e.clientY<48||e.clientY>window.innerHeight-64)window.scrollBy(0,e.clientY<48?-16:16);
+    markTarget(e);
+  });
+  document.addEventListener('pointerup',e=>{if(drag&&e.pointerId===drag.pointerId){if(drag.moved)markTarget(e);finish(true);}});
+  document.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.pointerId)finish();});
+  wrap.addEventListener('lostpointercapture',e=>{if(e.target===wrap&&drag&&e.pointerId===drag.pointerId)finish();});
+  window.addEventListener('blur',()=>finish());
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){e.preventDefault();finish();}});
+  wrap.addEventListener('click',e=>{if(suppressClick){e.preventDefault();e.stopImmediatePropagation();}},true);
+  wrap.addEventListener('keydown',e=>{
+    const handle=e.target.closest('[data-order-handle]');
+    if(!handle||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
+    e.preventDefault();e.stopPropagation();
+    const list=speakersInOrder(),index=list.findIndex(p=>p.id===handle.dataset.orderHandle),forward=['ArrowDown','ArrowRight'].includes(e.key);
+    const target=list[index+(forward?1:-1)];
+    if(target&&reorderSpeaker(handle.dataset.orderHandle,target.id,forward))wrap.querySelector(`[data-order-handle="${handle.dataset.orderHandle}"]`)?.focus();
+  });
 }
 function applyTurnOrder(value) {
   const seats=value.trim().split(/[\s,，、→]+/).map(s=>/^\d{1,2}号?$/.test(s)?parseInt(s,10):0);
@@ -2827,6 +2912,7 @@ function renderHeader() {
 
 function renderPlayers() {
   const wrap = $('#playersGrid');
+  $('#orderStatus').textContent='';
   const claimed = new Map();
   analysis.claims.forEach(c => {
     if (c.type !== 'role') return;
@@ -2836,7 +2922,7 @@ function renderPlayers() {
     claimed.get(c.speakerId).push(c.role);
   });
 
-  wrap.innerHTML = state.players.map(p => {
+  wrap.innerHTML = playersInTurnOrder().map(p => {
     const isActive = p.id === state.activeSpeakerId;
     const roles = claimed.get(p.id) || [];
     const roleConflict = analysis.evidence.some(e=>['身份改口','身份撞车'].includes(e.type) && e.playerIds.includes(p.id));
@@ -2845,7 +2931,7 @@ function renderPlayers() {
     const name = p.name.trim() || `${p.seat}号`;
     return `
       <div class="player ${isActive ? 'active' : ''} ${p.alive ? '' : 'dead'}" data-player="${p.id}" style="--player-color:${p.color}">
-        <div class="p-seat">${p.seat}</div>
+        <button type="button" class="p-seat order-handle" data-order-handle="${p.id}" ${p.alive?'':'disabled'} title="拖动调整发言顺序，也可用方向键移动" aria-label="拖动${p.seat}号调整发言顺序，方向键也可移动">${p.seat}</button>
         <div class="p-main">
           <div class="p-line">
             <span class="p-name" title="${esc(p.name || '双击改名')}">${esc(name)}</span>
@@ -2975,7 +3061,7 @@ function renderMap() {
 function renderSpeakerStrip() {
   const wrap = $('#speakerStrip');
   if (!wrap) return;
-  wrap.innerHTML = state.players.map(p => `
+  wrap.innerHTML = playersInTurnOrder().map(p => `
     <button type="button" class="speaker-chip ${p.id === state.activeSpeakerId ? 'active' : ''} ${p.alive ? '' : 'dead'}" data-strip="${p.id}">
       <b>${p.seat}</b><span>${esc(displayName(p))}</span>
     </button>
@@ -3944,6 +4030,7 @@ function fallbackCopy(text) {
 
 // ==================== 绑定与启动 ====================
 function bindEvents() {
+  bindPlayerOrderDrag();
   $('#audioSource').addEventListener('change',e=>{stopMic(true);state.settings.audioSource=e.target.value;save();renderRecorder();});
   $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);if(audioSession)audioSession.gain.gain.setTargetAtTime(state.settings.audioGain,audioSession.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
   $('#ocrLayout').addEventListener('change',()=>{invalidateOcr();renderOcrGrid();});
