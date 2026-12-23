@@ -15,7 +15,8 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,extractNamesFromGrid,mapTracking,renderFloorplan,showMapRoom,
- ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,get audioSession(){return audioSession}
+ ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,
+ setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession}
 };`;
 vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../floorplans.js'),'utf8'),ctx);vm.runInContext(script.replace('document.addEventListener(\'DOMContentLoaded\', init);',inject),ctx);
 const t=ctx.TEST;let passed=0;
@@ -231,12 +232,64 @@ test('更换截图或网格会清空旧结果并禁止填入',()=>{
   t.renderOcrPreview([{text:'甲',confidence:90,candidates:[{text:'甲'}]}]);assert(elements.get('#ocrPreview').innerHTML.includes('甲'));
   t.invalidateOcr();assert.equal(elements.get('#ocrPreview').innerHTML,'');assert.equal(elements.get('#applyOcrBtn').disabled,true);
 });
+test('会议卡片自动定位5行3列，保留无昵称卡片；按行编号且裁掉图标区',()=>{
+  const width=800,height=455,pixels=new Uint8ClampedArray(width*height*4);
+  for(let i=0;i<pixels.length;i+=4){pixels[i]=40;pixels[i+1]=32;pixels[i+2]=96;pixels[i+3]=255;}
+  for(let row=0;row<5;row++)for(let col=0;col<3;col++){
+    for(let y=19+row*89;y<84+row*89;y++)for(let x=67+col*260;x<245+col*260;x++){
+      const i=(y*width+x)*4;pixels[i]=72;pixels[i+1]=64;pixels[i+2]=128;
+    }
+  }
+  const regions=t.detectOcrCards(pixels,width,height);assert.equal(regions.length,15);
+  assert(regions[0].x<regions[1].x);assert(regions[3].y>regions[2].y);
+  assert(regions[0].x*width>67);assert((regions[0].x+regions[0].w)*width<225);
+  assert(regions[0].y*height>19);assert((regions[0].y+regions[0].h)*height<70);
+});
+test('未识别布局时不套用默认网格或把整图当成昵称',()=>{
+  const pixels=new Uint8ClampedArray(200*100*4);assert.equal(t.detectOcrCards(pixels,200,100).length,0);
+  document.querySelector('#ocrLayout').value='auto';assert.throws(()=>t.selectedOcrRegions(200,100));
+});
+test('本机OCR按卡片位置归名，排除头像杂字；空位与英文数字保留',()=>{
+  const regions=[{x:10,y:20,w:25,h:20},{x:40,y:20,w:25,h:20},{x:70,y:20,w:25,h:20}];
+  const line=(text,x,y)=>({x,y,w:.1,h:.1,candidates:[{text,confidence:.5}]});
+  const result=t.nativeOcrResults([line('03',.12,0),line('小Y',.72,.22),line('11',.12,.22),null],regions,100,100);
+  assert.equal(result.map(r=>r.text).join('|'),'11||小Y');assert.equal(result[0].confidence,50);
+  assert.throws(()=>t.nativeOcrResults({},regions,100,100));
+});
+test('14人名单允许第15格为空，有名字的越界席位不会写入',()=>{
+  t.state.players=Array.from({length:14},(_,i)=>({id:'ocr_'+i,seat:i+1,name:'',alive:true,color:'#ffffff'}));
+  const query=document.querySelectorAll;
+  const inputs=Array.from({length:15},(_,i)=>({value:i<14?'昵称'+i:''}));
+  document.querySelectorAll=s=>s==='#ocrPreview input'?inputs:[];
+  try{
+    t.applyOcrNames();assert.equal(t.state.players[13].name,'昵称13');
+    inputs[14].value='越界';inputs[0].value='不应覆盖';t.applyOcrNames();assert.equal(t.state.players[0].name,'昵称0');
+  }finally{document.querySelectorAll=query;}
+});
 test('不支持音轨的浏览器明确失败，不偷偷回退默认麦克风',()=>{
   ctx.navigator.userAgent='Mozilla/5.0 Chrome/134.0.0.0';assert.equal(t.trackRecognitionSupported(),false);
   t.state.settings.audioSource='shared';t.startMic();assert.equal(t.listening,false);assert.equal(t.recog,null);
   assert(elements.get('#recStatus').textContent.includes('不支持'));
 });
 (async()=>{
+  t.reset();ctx.location.hostname='127.0.0.1';document.querySelector('meta[name="ggd-local-ocr"]').content='apple-vision';
+  document.querySelector('#ocrLayout').value='auto';document.querySelector('#ocrFile').files=[{}];
+  t.setOcrImage({width:100,height:100,toBlob:resolve=>resolve(new Blob(['image']))},[{x:.1,y:.2,w:.25,h:.2}]);
+  let resolveFetch,signal;ctx.AbortController=AbortController;
+  ctx.fetch=(_,options)=>{signal=options.signal;return new Promise(resolve=>resolveFetch=resolve)};
+  const ocr=t.runOcr();await new Promise(setImmediate);t.invalidateOcr();assert(signal.aborted);
+  resolveFetch({ok:true,json:async()=>({width:100,height:100,lines:[]})});await ocr;
+  assert.equal(elements.get('#ocrPreview').innerHTML,'');assert.equal(elements.get('#applyOcrBtn').disabled,true);
+  passed++;console.log('PASS 本机OCR取消后迟到的响应不恢复旧候选');
+  const createElement=document.createElement;
+  const previewQuery=elements.get('#ocrPreview').querySelector;
+  elements.get('#ocrPreview').querySelector=()=>node();
+  document.createElement=tag=>{const el=node();if(tag==='canvas'){el.getContext=()=>({drawImage(){}});el.setAttribute=()=>{};}return el;};
+  ctx.fetch=async()=>({ok:true,json:async()=>({width:100,height:100,lines:[{x:.12,y:.22,w:.1,h:.1,candidates:[{text:'测试昵称',confidence:1}]}]})});
+  try{await t.runOcr();assert.equal(elements.get('#applyOcrBtn').disabled,false);assert(elements.get('#ocrPreview').innerHTML.includes('测试昵称'));assert(elements.get('#ocrStatus').textContent.includes('本机高精度识别完成'));}
+  finally{document.createElement=createElement;elements.get('#ocrPreview').querySelector=previewQuery;}
+  passed++;console.log('PASS 本机OCR成功响应经过完整页面流程生成可填入名单');
+  delete ctx.fetch;delete ctx.AbortController;delete ctx.location.hostname;
   const originalUA=ctx.navigator.userAgent;
   ctx.navigator.userAgent='Mozilla/5.0 Chrome/140.0.0.0';
   let finishPermission;

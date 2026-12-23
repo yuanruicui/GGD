@@ -502,12 +502,13 @@ input,select,textarea{outline:none}
 .field-row{display:flex;gap:10px}
 .field-row .field{flex:1}
 .ocr-preview{display:flex;flex-direction:column;gap:6px}
-.ocr-row{display:flex;align-items:center;gap:8px}
+.ocr-row{display:grid;grid-template-columns:28px minmax(80px,.9fr) minmax(80px,1fr);align-items:center;gap:6px}
+.ocr-row canvas{width:100%;height:auto;background:var(--surface-2);border-radius:4px}
 .ocr-row span{width:34px;font-size:10px;color:var(--muted);font-family:var(--mono)}
 .ocr-row input{flex:1;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px}
 #ocrCanvas{width:100%;height:auto;background:#05070b;border:1px solid var(--line);border-radius:8px;margin-top:8px}
 .ocr-row input{min-width:0}
-.ocr-row small{max-width:120px;color:var(--warn);font-size:10px}
+.ocr-row small{grid-column:2/-1;color:var(--warn);font-size:10px}
 .audio-options{margin:10px 0;color:var(--text-2);font-size:12px}
 .audio-options select{max-width:100%;background:var(--surface-2);padding:6px;border:1px solid var(--line);border-radius:6px}
 
@@ -979,7 +980,7 @@ input,select,textarea{outline:none}
     <div class="modal-head">
       <div>
         <h3>截图识别玩家名</h3>
-        <div class="modal-sub">上传房间截图，按网格提取中文昵称</div>
+        <div class="modal-sub" id="ocrEngineHint">浏览器识别 · Mac 可通过「启动高精度版.command」使用本机高精度 OCR</div>
       </div>
       <button class="btn sm ghost modal-close" data-close="ocrModal">关闭</button>
     </div>
@@ -991,7 +992,10 @@ input,select,textarea{outline:none}
           <canvas id="ocrCanvas"></canvas>
         </div>
         <div class="field" style="max-width:220px">
-          <label>网格</label>
+          <label for="ocrLayout">截图布局</label>
+          <select id="ocrLayout"><option value="auto">自动定位会议卡片（推荐）</option><option value="grid">手动网格</option></select>
+          <div class="tip" id="ocrLayoutHint">自动寻找卡片，只识别昵称，跳过头像与麦克风。</div>
+          <label>网格（手动模式）</label>
           <div style="display:flex;gap:8px">
             <input type="number" id="ocrRows" value="2" min="1" max="6" title="行数">
             <input type="number" id="ocrCols" value="4" min="1" max="6" title="列数">
@@ -3633,6 +3637,7 @@ function drawImageToCanvas(file) {
       canvas.height = img.height;
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       ocrImage = canvas;
+      findOcrCards();
       renderOcrGrid();
       resolve({ width: canvas.width, height: canvas.height });
     };
@@ -3662,22 +3667,97 @@ function extractNamesFromGrid(cells) {
   return cells.flatMap(row=>row.map(ws=>ocrLineCandidates(ws)[0]?.text || ''));
 }
 
-function renderOcrPreview(results) {
+function renderOcrPreview(results,regions=[]) {
   const wrap = $('#ocrPreview');
   if (!results.length) {
     wrap.innerHTML = '<div class="tip">没有识别到名字，可调整行/列后重试，或直接粘贴名单。</div>';
     return;
   }
   wrap.innerHTML = results.map((result, i) => `
-    <div class="ocr-row"><span>#${i + 1}</span><input aria-label="${i+1}号昵称" type="text" value="${esc(result.text)}" data-ocr="${i}" maxlength="30" list="ocrChoices${i}"><datalist id="ocrChoices${i}">${result.candidates.map(c=>`<option value="${esc(c.text)}"></option>`).join('')}</datalist><small>${!result.text ? '未识别，请补录' : result.candidates.length>1 ? '多行候选，请选昵称' : result.confidence<75 ? '低置信度，请核对' : '请核对'}</small></div>
+    <div class="ocr-row"><span>#${i + 1}</span><div data-ocr-image="${i}"></div><input aria-label="${i+1}号昵称" type="text" value="${esc(result.text)}" data-ocr="${i}" maxlength="30" list="ocrChoices${i}"><datalist id="ocrChoices${i}">${result.candidates.map(c=>`<option value="${esc(c.text)}"></option>`).join('')}</datalist><small>${!result.text ? '空位或未识别，请对照原图' : result.candidates.length>1 ? '候选不一致，请对照左侧原字' : result.confidence<85 ? '字形不确定，请核对' : '请对照原字确认'}</small></div>
   `).join('');
+  regions.forEach((region,i)=>{const crop=makeOcrCrop(region);crop.setAttribute('aria-label',`${i+1}号昵称原图`);$(`[data-ocr-image="${i}"]`,wrap).appendChild(crop);});
 }
 
 let pastedOcrFile = null;
-let ocrImage = null, ocrGeneration = 0, ocrWorker = null;
+let ocrImage = null, ocrGeneration = 0, ocrWorker = null, ocrCards = [];
+let ocrRequest = null;
 const ocrControls=['ocrRows','ocrCols','ocrLeft','ocrTop','ocrRight','ocrBottom','ocrBandTop','ocrBandBottom'];
+
+function nativeOcrAvailable() {
+  return ['127.0.0.1','localhost'].includes(location.hostname) && document.querySelector('meta[name="ggd-local-ocr"]')?.content==='apple-vision';
+}
+function nativeOcrResults(lines,regions,width,height) {
+  if(!Array.isArray(lines))throw Error('本机识别返回格式无效');
+  return regions.map(region=>{
+    const candidates=[];
+    for(const line of lines){
+      if(!line||![line.x,line.y,line.w,line.h].every(Number.isFinite)||!Array.isArray(line.candidates))continue;
+      const x=(line.x+line.w/2)*width,y=(line.y+line.h/2)*height;
+      if(x<region.x||x>region.x+region.w||y<region.y||y>region.y+region.h)continue;
+      for(const c of line.candidates){
+        if(typeof c.text!=='string'||!c.text.trim())continue;
+        const text=c.text.trim().slice(0,30),confidence=clamp(Number(c.confidence)||0,0,1)*100;
+        if(!candidates.some(v=>v.text===text))candidates.push({text,confidence});
+      }
+    }
+    candidates.sort((a,b)=>b.confidence-a.confidence);
+    return {text:candidates[0]?.text||'',confidence:candidates[0]?.confidence||0,candidates};
+  });
+}
+
+function detectOcrCards(pixels,width,height) {
+  // 通过重复的卡片底色定位，不依赖昵称、固定分辨率或人数。
+  const keys=new Uint16Array(width*height),counts=new Map();
+  for(let i=0;i<keys.length;i++){
+    const k=((pixels[i*4]>>3)<<10)|((pixels[i*4+1]>>3)<<5)|(pixels[i*4+2]>>3);
+    keys[i]=k;counts.set(k,(counts.get(k)||0)+1);
+  }
+  let best=[];
+  for(const [color] of [...counts].sort((a,b)=>b[1]-a[1]).slice(0,6)){
+    const seen=new Uint8Array(keys.length),queue=new Int32Array(keys.length),boxes=[];
+    for(let p=0;p<keys.length;p++){
+      if(seen[p] || keys[p]!==color)continue;
+      let head=0,tail=1,x0=width,y0=height,x1=0,y1=0;queue[0]=p;seen[p]=1;
+      const add=n=>{if(n>=0&&n<keys.length&&!seen[n]&&keys[n]===color){seen[n]=1;queue[tail++]=n;}};
+      while(head<tail){
+        const k=queue[head++],x=k%width,y=Math.floor(k/width);
+        x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+        if(x>0)add(k-1);if(x<width-1)add(k+1);add(k-width);add(k+width);
+      }
+      const w=x1-x0+1,h=y1-y0+1;
+      if(w>width*.12&&w<width*.65&&h>height*.035&&h<height*.4&&w/h>1.8&&w/h<5&&tail>w*h*.35)boxes.push({x:x0,y:y0,w,h});
+    }
+    if(boxes.length<4||boxes.length>16)continue;
+    const median=values=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
+    const mw=median(boxes.map(b=>b.w)),mh=median(boxes.map(b=>b.h));
+    const consistent=boxes.filter(b=>Math.abs(b.w-mw)<mw*.12&&Math.abs(b.h-mh)<mh*.12);
+    if(consistent.length!==boxes.length)continue;
+    const rows=[];
+    for(const b of consistent.sort((a,b)=>a.y-b.y)){
+      let row=rows.find(r=>Math.abs(r[0].y-b.y)<mh*.25);
+      if(!row){row=[];rows.push(row);}row.push(b);
+    }
+    if(rows.length<2||rows.some(r=>r.length<2||r.length!==rows[0].length))continue;
+    const ordered=rows.flatMap(r=>r.sort((a,b)=>a.x-b.x));
+    if(ordered.length>best.length)best=ordered;
+  }
+  return best.map(b=>({x:(b.x+b.w*.07)/width,y:(b.y+b.h*.30)/height,w:b.w*.70/width,h:b.h*.35/height}));
+}
+function findOcrCards() {
+  const c=document.createElement('canvas');c.width=Math.min(800,ocrImage.width);c.height=Math.round(ocrImage.height*c.width/ocrImage.width);
+  const ctx=c.getContext('2d');ctx.drawImage(ocrImage,0,0,c.width,c.height);
+  ocrCards=detectOcrCards(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height);
+  $('#ocrLayoutHint').textContent=ocrCards.length ? `找到 ${ocrCards.length} 个卡片位置，按从左到右、从上到下编号；请对照实际席位。` : '未找到完整会议卡片，请选择手动网格并对齐昵称区域。';
+}
+function selectedOcrRegions(width,height) {
+  if($('#ocrLayout').value==='grid')return ocrRegions(width,height);
+  if(!ocrCards.length)throw Error('未定位到会议卡片，请切换手动网格；不会按错误的默认网格继续识别');
+  return ocrCards.map(r=>({x:r.x*width,y:r.y*height,w:r.w*width,h:r.h*height}));
+}
 function invalidateOcr() {
   ocrGeneration++;
+  if(ocrRequest){ocrRequest.abort();ocrRequest=null;}
   if(ocrWorker){ocrWorker.terminate();ocrWorker=null;}
   $('#ocrPreview').innerHTML='';$('#applyOcrBtn').disabled=true;$('#runOcrBtn').disabled=false;
 }
@@ -3698,7 +3778,7 @@ function renderOcrGrid() {
   c.width=Math.round(ocrImage.width*scale);c.height=Math.round(ocrImage.height*scale);
   const ctx=c.getContext('2d');ctx.drawImage(ocrImage,0,0,c.width,c.height);
   try {
-    ocrRegions(c.width,c.height).forEach((r,i)=>{
+    selectedOcrRegions(c.width,c.height).forEach((r,i)=>{
       ctx.strokeStyle='#5eead4';ctx.lineWidth=2;ctx.strokeRect(r.x,r.y,r.w,r.h);
       ctx.fillStyle='#062a25';ctx.fillRect(r.x,r.y,25,20);
       ctx.fillStyle='#5eead4';ctx.font='14px sans-serif';ctx.fillText(String(i+1),r.x+4,r.y+15);
@@ -3706,7 +3786,7 @@ function renderOcrGrid() {
   } catch(e){$('#ocrStatus').textContent=e.message;}
 }
 async function selectOcrFile(file) {
-  invalidateOcr();ocrImage=null;
+  invalidateOcr();ocrImage=null;ocrCards=[];
   if(!file)return;
   const generation=ocrGeneration;
   try { await drawImageToCanvas(file);if(generation===ocrGeneration)$('#ocrStatus').textContent='原图已加载，请对齐编号框后识别。'; }
@@ -3725,6 +3805,25 @@ function makeOcrCrop(region, grayscale=false) {
   }
   return c;
 }
+
+function makeOcrNameLine(region,threshold=180) {
+  const source=makeOcrCrop(region),ctx=source.getContext('2d'),pixels=ctx.getImageData(0,0,source.width,source.height),d=pixels.data;
+  let left=source.width,right=-1,top=source.height,bottom=-1,count=0;
+  for(let y=0;y<source.height;y++)for(let x=0;x<source.width;x++){
+    const i=(y*source.width+x)*4,min=Math.min(d[i],d[i+1],d[i+2]),max=Math.max(d[i],d[i+1],d[i+2]);
+    const ink=min>=threshold&&max-min<65;
+    d[i]=d[i+1]=d[i+2]=ink?0:255;d[i+3]=255;
+    if(ink){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);count++;}
+  }
+  if(count<12||right-left<3||bottom-top<3)return null;
+  ctx.putImageData(pixels,0,0);
+  const line=document.createElement('canvas');line.width=right-left+41;line.height=bottom-top+41;
+  const out=line.getContext('2d');out.fillStyle='white';out.fillRect(0,0,line.width,line.height);
+  out.drawImage(source,left,top,right-left+1,bottom-top+1,20,20,right-left+1,bottom-top+1);
+  const normalized=document.createElement('canvas');normalized.height=72;normalized.width=Math.round(line.width*72/line.height);
+  normalized.getContext('2d').drawImage(line,0,0,normalized.width,normalized.height);
+  return normalized;
+}
 async function runOcr() {
   const file = pastedOcrFile || ($('#ocrFile').files && $('#ocrFile').files[0]);
   if (!file) { toast('请先选择一张截图', 'warn'); return; }
@@ -3736,21 +3835,43 @@ async function runOcr() {
   let worker;
   try {
     if(!ocrImage)await drawImageToCanvas(file);
-    const regions=ocrRegions(ocrImage.width,ocrImage.height);
-    status.textContent='正在加载 OCR 库及中英文模型…';
+    const auto=$('#ocrLayout').value!=='grid';
+    const regions=selectedOcrRegions(ocrImage.width,ocrImage.height);
+    if(nativeOcrAvailable()){
+      status.textContent='正在使用 Mac 高精度识别，截图只交给本机处理…';
+      const controller=new AbortController();ocrRequest=controller;
+      const width=ocrImage.width,height=ocrImage.height;
+      const image=await new Promise(resolve=>ocrImage.toBlob(resolve,'image/png'));
+      if(generation!==ocrGeneration)return;
+      if(!image)throw Error('截图转换失败，请重新选择图片');
+      const response=await fetch('/api/ocr',{method:'POST',headers:{'Content-Type':'image/png'},body:image,signal:controller.signal});
+      const data=await response.json();
+      if(generation!==ocrGeneration)return;
+      if(!response.ok)throw Error(data.error||'本机识别失败');
+      if(data.width!==width||data.height!==height)throw Error('图片尺寸校验失败，请重新选择截图');
+      const results=nativeOcrResults(data.lines,regions,width,height);
+      renderOcrPreview(results,regions);$('#applyOcrBtn').disabled=false;
+      status.textContent=`本机高精度识别完成：${results.filter(r=>r.text).length} 个昵称 / ${regions.length} 个位置。请对照原字确认后填入。`;
+      return;
+    }
+    status.textContent='正在加载高精度中文模型（含英文数字，首次约 13 MB）…';
     if(!await loadTesseract())throw Error('OCR 库加载失败，请检查网络');
     if(generation!==ocrGeneration)return;
-    worker=await Tesseract.createWorker('chi_sim+eng',1);
+    worker=await Tesseract.createWorker('chi_sim',1,{
+      langPath:'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main',gzip:false,cachePath:'ggd-full-best'
+    },{load_system_dawg:'0',load_freq_dawg:'0'});
     if(generation!==ocrGeneration)return;
     ocrWorker=worker;
-    await worker.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'});
+    await worker.setParameters({tessedit_pageseg_mode:auto?'7':'11',preserve_interword_spaces:'1'});
     const results=[];
     for(let i=0;i<regions.length;i++) {
       if(generation!==ocrGeneration)return;
       status.textContent=`正在识别第 ${i+1} / ${regions.length} 席…`;
       let candidates=[];
       for(let pass=0;pass<2;pass++){
-        const {data}=await worker.recognize(makeOcrCrop(regions[i],!!pass));
+        const crop=auto?makeOcrNameLine(regions[i],pass?215:180):makeOcrCrop(regions[i],!!pass);
+        if(!crop)break;
+        const {data}=await worker.recognize(crop);
         if(generation!==ocrGeneration)return;
         const lines=ocrLineCandidates(data.words||[]);
         if(!lines.length)String(data.text||'').split(/\r?\n/).map(t=>t.trim()).filter(Boolean).forEach(text=>lines.push({text,confidence:0}));
@@ -3760,7 +3881,7 @@ async function runOcr() {
       candidates.sort((a,b)=>b.confidence-a.confidence);
       results.push({text:candidates[0]?.text||'',confidence:candidates[0]?.confidence||0,candidates});
     }
-    renderOcrPreview(results);
+    renderOcrPreview(results,regions);
     $('#applyOcrBtn').disabled=false;
     status.textContent=`已逐席识别 ${results.length} 格。候选分数不是准确率；多行可点输入框选昵称，请逐席核对。`;
   } catch (e) {
@@ -3768,7 +3889,7 @@ async function runOcr() {
   } finally {
     if(worker && ocrWorker===worker)ocrWorker=null;
     if(worker)await worker.terminate();
-    if(generation===ocrGeneration)btn.disabled=false;
+    if(generation===ocrGeneration){ocrRequest=null;btn.disabled=false;}
   }
 }
 
@@ -3776,7 +3897,7 @@ function applyOcrNames() {
   const inputs = $$('#ocrPreview input');
   const names = inputs.map(i => i.value.trim());
   if (!names.some(Boolean)) { toast('没有可填入的名字', 'warn'); return; }
-  if(names.length>state.players.length){toast('候选席位多于本局人数，请先调整网格或人数','warn');return;}
+  if(names.some((name,i)=>name&&i>=state.players.length)){toast('有昵称的席位超过本局人数，请先调整人数；末尾空位可忽略','warn');return;}
   names.forEach((name,i)=>{if(name && state.players[i])state.players[i].name=name.slice(0,30);});
   save();renderAll();toast('已按席位填入昵称，空项保持原名','success');
   closeModal('ocrModal');
@@ -3809,7 +3930,8 @@ function fallbackCopy(text) {
 function bindEvents() {
   $('#audioSource').addEventListener('change',e=>{stopMic(true);state.settings.audioSource=e.target.value;save();renderRecorder();});
   $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);if(audioSession)audioSession.gain.gain.setTargetAtTime(state.settings.audioGain,audioSession.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
-  ocrControls.forEach(id=>$('#'+id).addEventListener('input',()=>{invalidateOcr();renderOcrGrid();}));
+  $('#ocrLayout').addEventListener('change',()=>{invalidateOcr();renderOcrGrid();});
+  ocrControls.forEach(id=>$('#'+id).addEventListener('input',()=>{$('#ocrLayout').value='grid';invalidateOcr();renderOcrGrid();}));
   $('#turnApply').addEventListener('click',()=>{if(applyTurnOrder($('#turnInput').value))$('#turnInput').value='';});
   $('#undoBtn').addEventListener('click',()=>{stopDemo();const s=state.speeches.at(-1);if(s)deleteSpeech(s.id);});
   $('#copyMdBtn').addEventListener('click',()=>copyText(`## 第 ${state.meeting} 轮速报\n\n${lastBriefText}\n\n### 身份声明\n${analysis.claims.filter(c=>c.type==='role').map(c=>`- ${displayName(playerById(c.speakerId))}：${c.role}（第${c.meeting}轮，自报）`).join('\n')}\n\n### 待核对\n${analysis.evidence.map(e=>`- ${e.title}：${e.detail}`).join('\n')}`));
@@ -3987,6 +4109,7 @@ function bindEvents() {
     closeModal('importModal');
   });
   $('#ocrBtn').addEventListener('click', () => {
+    $('#ocrEngineHint').textContent=nativeOcrAvailable()?'本机高精度 OCR · 截图只在这台 Mac 上处理':'浏览器识别 · Mac 可通过「启动高精度版.command」获得更准确的昵称结果';
     $('#ocrStatus').textContent = '首次识别需联网加载 OCR 库。';
     openModal('ocrModal');
   });
