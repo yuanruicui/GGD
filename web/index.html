@@ -1591,7 +1591,7 @@ function normalizeGame(raw) {
     let id = /^[\w-]{1,80}$/.test(String(x.id||'')) ? String(x.id) : uid();
     if(speechIds.has(id)) id=uid(); speechIds.add(id);
     const text=x.text.slice(0,1000),original=typeof x.originalText==='string'?x.originalText.slice(0,1000):'';
-    return {id,meeting:positive(x.meeting),playerId:ids.get(String(x.playerId))||null,text,...(original&&original!==text?{originalText:original}:{}),ts:stamp(x.ts),source:['manual','mic','import','demo'].includes(x.source)?x.source:'import',mapId:MAPS.some(m=>m.id===x.mapId)?x.mapId:s.settings.mapId};
+    return {id,meeting:positive(x.meeting),playerId:ids.get(String(x.playerId))||null,text,...(original&&original!==text?{originalText:original}:{}),...(ids.has(String(x.soloNoteId))?{soloNoteId:ids.get(String(x.soloNoteId))}:{}),ts:stamp(x.ts),source:['manual','mic','import','demo'].includes(x.source)?x.source:'import',mapId:MAPS.some(m=>m.id===x.mapId)?x.mapId:s.settings.mapId};
   });
   s.roleNotes = (Array.isArray(raw.roleNotes)?raw.roleNotes:[]).filter(n=>n && ids.has(String(n.playerId)) && typeof n.role==='string').slice(-100).map(n=>({id:uid(),playerId:ids.get(String(n.playerId)),role:n.role.slice(0,30),meeting:positive(n.meeting),ts:stamp(n.ts)}));
   s.meeting = Math.max(positive(raw.meeting),...s.speeches.map(x=>x.meeting));
@@ -2634,13 +2634,14 @@ function assignSpeech(speechId, playerId) {
 }
 
 let editingSpeech=null;
-function correctSpeech(sp,value){
+function correctSpeech(sp,value,soloNote=sp?.soloNoteId){
   const text=value.trim();
   if(!state.speeches.includes(sp)||!text||text.length>1000)return false;
   if(text!==sp.text){
     sp.originalText??=sp.text;sp.text=text;
     if(sp.text===sp.originalText)delete sp.originalText;
   }
+  if(playerById(soloNote))sp.soloNoteId=soloNote;else delete sp.soloNoteId;
   editingSpeech=null;save();renderAll();return true;
 }
 function deleteSpeech(speechId) {
@@ -2935,9 +2936,6 @@ function extractLegacyClaims(text, speakerId, meeting, speechId,refSrc=buildRefS
       const loc = LOCATIONS.slice().sort((a, b) => b.length - a.length).find(l => sentence.includes(l)) || null;
       push({ type: 'body', loc, snippet: sentence });
     }
-    if (/独自|一个人|单独行动|自己一个/.test(sentence)) {
-      push({ type: 'alone', snippet: sentence });
-    }
     if (/(?:我|俺)(?:不是|没)(?:鸭子|狼|杀手|坏人|内鬼)|别冤枉|不是我/.test(sentence)) {
       push({ type: 'defend', snippet: sentence });
     }
@@ -3026,12 +3024,44 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
       }
     }
     if(negative || uncertain || dream) continue;
+    const joint=clause.match(new RegExp(`(?:我|俺)(?:和|跟|与)\\s*(${refSrc})\\s*(?:一起|一块|一同)?在(${locSrc})`,'i'));
+    if(joint){
+      const who=findRef(joint[1]);
+      if(who&&who.id!==speakerId){
+        const prior=result.find(c=>c.type==='together'&&c.targetId===who.id&&c.snippet===clause);
+        if(prior)prior.loc=canonLoc(joint[2]);else add({type:'together',targetId:who.id,loc:canonLoc(joint[2])});
+      }
+    }
+    // 单走只描述这一段。本人自报与亲眼看到他人独处使用不同类型，不能传递。
+    let routeClause=clause,soloSelf=false;
+    const soloWord='(?:独自(?:一人)?|自己一个人|一个人|单独行动|单走|独处)';
+    const soloTime=clause.match(/报警前|报尸前|报警时|报尸时|开会前|这轮|本轮|整轮|全程/)?.[0]||'';
+    const when='(?:报警前|报尸前|报警时|报尸时|开会前|这轮|本轮|整轮|全程|刚才|刚刚|当时|一直|都是|是|都)*';
+    if(!/听说|转述|说我|说他|说她|不想|不算|别说|打算|准备|想要|以为|怀疑|觉得|的话|是不是/.test(clause)){
+      const meet=clause.match(new RegExp(`^(?:后来|随后|然后|刚才|报警前|报警时)?(我)?(?:后来|随后|刚才)?(?:在(门口|${locSrc}))?(?:碰到|碰见|遇到|遇见)了?\\s*(${refSrc})(?:了)?$`,'i'));
+      if(meet&&(meet[1]||selfContext&&clauseIndex>0&&/[，,]$/.test(parts[clauseIndex-1]))){
+        const p=findRef(meet[3]);if(p&&p.id!==speakerId)add({type:'encounter',targetId:p.id,loc:meet[2]?canonLoc(meet[2]):''});
+      }
+      const self=clause.match(new RegExp(`^${when}(?:我|俺)${when}(?:从(?:${locSrc})|在(?:${locSrc}))?(${soloWord})(?=$|走|行|在|从|去|到|回|待|做|的|了|呢|啊)`));
+      const saw=clause.match(new RegExp(`^${when}(?:我${when})?(?:看见|看到|撞见|发现)了?\\s*(${refSrc})\\s*${when}(?:在(${locSrc}))?(${soloWord})(?=$|走|在|待|做|的|了|呢|啊)(?:待?在(${locSrc}))?`,'i'));
+      if(self){
+        soloSelf=true;
+        routeClause=clause.replace(self[1],'');
+        add({type:'soloSelf',targetId:speakerId,soloTime});
+      }else if(saw){
+        const target=findRef(saw[1]),loc=saw[4]||saw[2];
+        if(target&&target.id!==speakerId){
+          add({type:'soloSeen',targetId:target.id,soloTime,...(loc?{loc:canonLoc(loc)}:{})});
+          if(loc)add({type:'sawAt',targetId:target.id,loc:canonLoc(loc),solo:true});
+        }
+      }
+    }
     // 路线按文字顺序保留；多个位置本身不增加嫌疑。
     const selfRe=new RegExp(`(?:我(?:们|和[^，。]{1,12})?(?:之前|先前|早些时候|整轮|全程|一直|刚才|刚刚|现在|当时|都|就|先|后来|随后|又|再|报警时|开会前)*\\s*(?:从|待在|守在|蹲在|${moveVerb})(?:了)?|I(?: am|'m| was)? (?:in|at))\\s*(${locSrc})`,'gi');
     let own=false;
-    const stop=loc=>{result.push({type:'selfLoc',loc:canonLoc(loc),...(recall?{recalled:true}:{}),speakerId,meeting,speechId,mapId,timeKey,snippet:clause});own=true;selfContext=true;};
+    const stop=loc=>{result.push({type:'selfLoc',loc:canonLoc(loc),...(recall?{recalled:true}:{}),...(soloSelf?{solo:true}:{}),speakerId,meeting,speechId,mapId,timeKey,snippet:clause});own=true;selfContext=true;};
     function follow(tail){let m;while((m=tail.match(nextStop))){stop(m[1]);tail=tail.slice(m[0].length);}}
-    for(const m of clause.matchAll(selfRe)){stop(m[1]);follow(clause.slice(m.index+m[0].length));}
+    for(const m of routeClause.matchAll(selfRe)){stop(m[1]);follow(routeClause.slice(m.index+m[0].length));}
     if(!own && selfContext)follow(clause);
     if(!own)for(const c of legacy.filter(c=>c.type==='selfLoc')){add({...c,loc:canonLoc(c.loc)});own=true;selfContext=true;}
     const sight=new RegExp(`(?:看到|看见|撞见|发现)\\s*(?:了)?\\s*(${refSrc})\\s*(?:当时|刚才|正在)?\\s*(?:在|去了|到了|从)\\s*(${locSrc})`,'gi');
@@ -3125,6 +3155,15 @@ function analyzeAll() {
   const kills = byType('kill');
   const vents = byType('vent');
   const accuses = byType('accuse').filter(c=>!c.speculative);
+  // 只比较两份独立口供中明确相同的时点、地点，不拿整轮标签硬配一个瞬间。
+  for(const loc of selfLocs.filter(c=>c.solo&&['报警时','开会前'].includes(c.timeKey))){
+    for(const j of togetherClaims.filter(j=>j.targetId===loc.speakerId&&j.speakerId!==loc.speakerId&&j.mapId===loc.mapId&&j.meeting===loc.meeting&&j.timeKey===loc.timeKey&&j.loc===loc.loc)){
+      addEv({key:`solocheck:${loc.speechId}:${j.speechId}`,type:'独处与同行待核对',informational:true,severity:'low',
+        title:`${nameOf(loc.speakerId)}说自己独处，${nameOf(j.speakerId)}说两人在一起`,
+        detail:`两人说的都是${loc.timeKey}的${loc.loc}。请对照原话核对，不据此判定阵营。`,meeting:loc.meeting,
+        playerIds:[loc.speakerId,j.speakerId],quotes:[quote(loc),quote(j)]});
+    }
+  }
 
   // 1. 身份改口
   const rolesByPlayer = new Map();
@@ -3605,8 +3644,8 @@ function mapTracking(claims, cursor=mapCursor, mapId=state.settings.mapId, trace
     latest.set([c.meeting,c.type,c.type==='selfLoc'?c.speakerId:c.targetId,c.type==='sawAt'?c.speakerId:''].join('|'),c);
     if(c.type!=='selfLoc')return;
     const key=c.meeting+'|'+c.speakerId, room=roomFor(c), prev=previous.get(key);
-    if(tracePlayer && room && prev?.room && room.name!==prev.room.name)segments.push({from:prev.room,to:room,claim:c});
-    previous.set(key,{room});
+    if(tracePlayer && room && prev?.room && room.name!==prev.room.name)segments.push({from:prev.room,to:room,claim:c,solo:!!(c.solo&&prev.claim.solo&&prev.claim.speechId===c.speechId&&prev.claim.snippet===c.snippet)});
+    previous.set(key,{room,claim:c});
   });
   return {visible,latest:[...latest.values()],segments,roomFor};
 }
@@ -3623,7 +3662,7 @@ function renderFloorplan(tracking,{mapId=state.settings.mapId,zoom=mapZoom,steps
     <defs><marker id="${arrow}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5eead4"/></marker></defs>
     ${plan.image?`<image href="${plan.image}" width="${plan.width}" height="${plan.height}" preserveAspectRatio="none"/>`:`<path d="${plan.corridors}" stroke="#273440" stroke-width="26" fill="none" stroke-linejoin="round"/>
     <g>${plan.rooms.map(r=>`<polygon class="floor-room ${occupied.has(r.name)?'occupied':''}" points="${r.points}"><title>${esc(r.name)} / ${esc(r.aliases[0])}</title></polygon>`).join('')}</g>`}
-    <g>${segments.map(({from,to,claim})=>`<path class="floor-route" d="M${from.x},${from.y+18} L${to.x},${to.y+18}" marker-end="url(#${arrow})"><title>R${claim.meeting} ${esc(from.name)} → ${esc(to.name)}，口述先后</title></path>`).join('')}</g>
+    <g>${segments.map(({from,to,claim,solo})=>`<path class="floor-route" d="M${from.x},${from.y+18} L${to.x},${to.y+18}" marker-end="url(#${arrow})"><title>R${claim.meeting} ${esc(from.name)} → ${esc(to.name)}，口述先后</title></path>${solo?`<text class="floor-label" x="${(from.x+to.x)/2}" y="${(from.y+to.y)/2+14}">${esc(person(claim.speakerId)?.seat)}号自述单走</text>`:''}`).join('')}</g>
     ${plan.image?'':`<g>${plan.rooms.map(r=>`<text class="floor-label" x="${r.x}" y="${r.y-4}">${esc(r.name)}</text>`).join('')}</g>`}
     <g>${latest.map(c=>{
       const room=roomFor(c);if(!room)return '';
@@ -3637,15 +3676,20 @@ function renderFloorplan(tracking,{mapId=state.settings.mapId,zoom=mapZoom,steps
       const gap=Math.min(25,(right-left)/Math.max(1,Math.min(count,3)-1));
       const x=clamp(room.x+(index-(Math.min(count,3)-1)/2)*gap,left,right),y=clamp(room.y+18,top,bottom);
       const p=person(c.type==='selfLoc'?c.speakerId:c.targetId);
-      const label=clustered?`${room.name}共有${count}条最新报点`:`${displayName(p)} · R${c.meeting} · ${room.name} · ${c.type==='selfLoc'?'自报':displayName(person(c.speakerId))+'目击'}：${c.snippet}`;
+      const label=clustered?`${room.name}共有${count}条最新报点`:`${displayName(p)} · R${c.meeting} · ${room.name} · ${c.type==='selfLoc'?'自报':displayName(person(c.speakerId))+'目击'}${c.solo?' · 独处':''}：${c.snippet}`;
       return `<g class="floor-pin ${!clustered && c.type==='sawAt'?'witness':''}" ${steps?'role="img"':`role="button" tabindex="0" ${clustered?`data-room="${esc(room.name)}"`:`data-goto="${c.speechId}"`}`} aria-label="${esc(label)}" transform="translate(${x},${y})"><title>${esc(label)}</title><circle r="12"/><text y="4">${clustered?'+'+(count-2):p?.seat||'?'}</text></g>`;
     }).join('')}</g>${(steps||[]).map((c,i)=>{const r=roomFor(c);if(!r)return '';const repeat=steps.slice(0,i).filter(k=>roomFor(k)===r).length;
       return `<g class="review-step ${c.type==='sawAt'?'witness':''}" transform="translate(${r.x+repeat*24},${r.y-22})"><title>${esc(reviewPoint(c,person))}</title><circle r="12"/><text y="5">${i+1}</text></g>`;
     }).join('')}</svg>`;
 }
+function encounterLabel(c,person){return `${person(c.speakerId)?.seat}号称${c.loc?'在'+c.loc:''}遇见${person(c.targetId)?.seat}号`;}
+function soloLabel(c,person){
+  const seat=id=>person(id)?.seat+'号';
+  return c.type==='soloSeen'?`${seat(c.speakerId)}目击：${c.soloTime}${seat(c.targetId)}独处${c.loc?' · '+c.loc:''}`:`${seat(c.speakerId)}自述：${c.soloTime}单走`;
+}
 function reviewPoint(c,person){
   const seat=id=>{const p=person(id);return p?p.seat+'号':'未知玩家';};
-  return c.type==='sawAt'?`${seat(c.speakerId)}目击${seat(c.targetId)}在${c.loc}`:`${seat(c.speakerId)}自报：${c.loc}`;
+  return c.type==='sawAt'?`${seat(c.speakerId)}目击${seat(c.targetId)}${c.solo?'独自':''}在${c.loc}`:`${seat(c.speakerId)}自报：${c.loc}${c.solo?'（单走）':''}`;
 }
 let review=null;
 function selectReviewSpeech(id){
@@ -3683,6 +3727,10 @@ function showReview(game,claims,first,archive=null){
   for(const c of claims)if(['selfLoc','sawAt'].includes(c.type)){
     if(!points.has(c.speechId))points.set(c.speechId,[]);points.get(c.speechId).push(c);
   }
+  const solos=new Map();
+  for(const c of claims)if(['soloSelf','soloSeen','encounter'].includes(c.type)){
+    if(!solos.has(c.speechId))solos.set(c.speechId,[]);solos.get(c.speechId).push(c.type==='encounter'?encounterLabel(c,person):soloLabel(c,person));
+  }
   review={rows,points,first,person,archive};
   $('#reviewTitle').textContent=archive?'历史复盘 · 只读 · '+new Date(archive.date).toLocaleDateString('zh-CN'):'对照地图';
   $('#closeReview').textContent=archive?'返回对局记录':'返回发言流';
@@ -3692,7 +3740,7 @@ function showReview(game,claims,first,archive=null){
     return `<div>${p.seat}号 ${esc(p.name)} · ${p.alive?'存活':'出局'}${notes.map(n=>` · 第 ${n.meeting} 轮标记：${esc(n.role)}`).join('')}</div>`;
   }).join(''):'';
   $('#reviewList').innerHTML=rows.slice().reverse().map(s=>{const p=person(s.playerId);
-    return `<button class="review-item" data-review="${esc(s.id)}"><small>第 ${s.meeting} 轮 · ${p?esc(p.seat+'号 '+p.name):'待归属'} · ${fmtTime(s.ts)}${s.originalText?' · 已校正':''}</small>${esc(s.text)}${s.originalText?`<small>原文：${esc(s.originalText)}</small>`:''}</button>`;
+    return `<button class="review-item" data-review="${esc(s.id)}"><small>第 ${s.meeting} 轮 · ${p?esc(p.seat+'号 '+p.name):'待归属'} · ${fmtTime(s.ts)}${s.originalText?' · 已校正':''}</small>${esc(s.text)}${(solos.get(s.id)||[]).map(t=>`<small>${esc(t)}</small>`).join('')}${s.soloNoteId?`<small>我的笔记：${esc(person(s.soloNoteId)?.seat)}号单走</small>`:''}${s.originalText?`<small>原文：${esc(s.originalText)}</small>`:''}</button>`;
   }).join('')||(archive?'<p class="map-note">这局没有保存发言原文，可查看归档时的职业笔记。</p>':'<p class="map-note">还没有发言。记录第一条后，就可以在这里对照地图。</p>');
   $('#reviewDialog').showModal();
   const initial=review.first||rows.at(-1)?.id;
@@ -3855,7 +3903,9 @@ function tagMeta(c) {
     case 'vent': return { cls: 'vent', text: `指认：${n(c.targetId)}钻管道` };
     case 'accuse': return { cls: 'accuse', text: `怀疑：${n(c.targetId)}` };
     case 'body': return { cls: 'body', text: `尸体${c.loc ? '：' + c.loc : ''}` };
-    case 'alone': return { cls: 'alone', text: '独处' };
+    case 'encounter': return { cls: 'sawAt', text: encounterLabel(c,playerById) };
+    case 'soloSelf': return { cls: 'alone', text: soloLabel(c,playerById) };
+    case 'soloSeen': return { cls: 'sawAt', text: soloLabel(c,playerById) };
     case 'defend': return { cls: 'defend', text: '自证' };
     case 'clear': return { cls: 'together', text: `保人：${n(c.targetId)}（未验证）` };
     case 'check': return { cls: 'role', text: `验刀：${n(c.targetId)} ${c.outcome}` };
@@ -3927,13 +3977,14 @@ function renderSpeeches() {
               ${p ? `<span class="s-seat">${p.seat}号</span>` : ''}
               <span class="s-time">${fmtTime(sp.ts)}</span>
               <span class="s-tools">
-                <button class="btn sm" data-edit-speech="${sp.id}">校正</button>
+                <button class="btn sm" title="校正文字或补记单走" data-edit-speech="${sp.id}">校正</button>
                 <select class="mini-select" data-assign="${sp.id}" title="修改发言人">${opts}</select>
                 <button class="icon-btn del" data-del="${sp.id}" title="删除">✕</button>
               </span>
             </div>
-            ${editingSpeech===sp?`<form class="speech-editor"><label>校正这条发言<textarea name="draft" maxlength="1000" required>${esc(sp.text)}</textarea></label><button class="btn sm primary" type="submit">保存校正</button> <button class="btn sm" type="button" data-cancel-edit>取消</button></form>`:`<div class="s-text">${highlightText(sp.text)}</div>`}
+            ${editingSpeech===sp?`<form class="speech-editor"><label>校正这条发言<textarea name="draft" maxlength="1000" required>${esc(sp.text)}</textarea></label><label>我的单走笔记（仅此条，不计分）<select name="soloNote"><option value="">未标记</option>${state.players.map(op=>`<option value="${op.id}" ${sp.soloNoteId===op.id?'selected':''}>${op.seat}号 ${esc(op.name)}</option>`).join('')}</select></label><button class="btn sm primary" type="submit">保存校正</button> <button class="btn sm" type="button" data-cancel-edit>取消</button></form>`:`<div class="s-text">${highlightText(sp.text)}</div>`}
             ${sp.originalText?`<details class="speech-original"><summary>已校正 · 查看原文</summary><div>${esc(sp.originalText)}</div><button class="btn sm" data-restore-speech="${sp.id}">恢复原文</button></details>`:''}
+            ${sp.soloNoteId?`<div class="p-note">我的笔记：${esc(playerById(sp.soloNoteId)?.seat)}号单走（仅此条）</div>`:''}
             ${tagHTML ? `<div class="s-tags">${tagHTML}</div>` : ''}
             ${p ? '' : '<div class="s-assign">这条还没归属，选一下是谁说的</div>'}
           </div>
@@ -5373,7 +5424,7 @@ function bindEvents() {
   $('#speechList').addEventListener('submit',e=>{
     if(!e.target.matches('.speech-editor'))return;e.preventDefault();
     const sp=editingSpeech;if(!sp)return;
-    if(correctSpeech(sp,e.target.elements.draft.value))$(`[data-edit-speech="${sp.id}"]`)?.focus();
+    if(correctSpeech(sp,e.target.elements.draft.value,e.target.elements.soloNote.value))$(`[data-edit-speech="${sp.id}"]`)?.focus();
     else toast('请输入 1–1000 字的发言。','warn');
   });
   $('#speechList').addEventListener('keydown',e=>{

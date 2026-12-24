@@ -26,6 +26,34 @@ const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
 const research=fs.readFileSync(path.join(__dirname,'fixtures/话术与情景.md'),'utf8');
+test('单走分清自述、目击和路段，不从碰面或否认同行推断阵营',()=>{
+  say(5,'这轮我单走');assert.equal(t.locationClaims().length,0);
+  assert(t.analysis.claims.some(c=>c.type==='soloSelf'&&c.soloTime==='这轮'));
+  say(5,'我从餐厅一个人走到厨房，后来在门口碰到2号。');say(5,'后来我到了庭院');
+  assert(t.analysis.claims.some(c=>c.type==='encounter'&&c.targetId===t.state.players[1].id&&c.loc==='门口'));
+  assert(!t.analysis.claims.some(c=>c.type==='together'));
+  t.setPlayer(t.state.players[4].id);
+  assert.equal(t.mapTracking(t.locationClaims()).segments.map(s=>s.solo?'单走':'普通').join(','),'单走,普通');
+  t.setPlayer('');say(3,'报警前我看见5号一个人在厨房');
+  const c=t.analysis.claims.find(x=>x.type==='soloSeen');
+  assert.equal(c.speakerId,t.state.players[2].id);assert.equal(c.targetId,t.state.players[4].id);assert.equal(c.loc,'厨房');
+  assert(t.locationClaims().some(x=>x.type==='sawAt'&&x.solo&&x.targetId===c.targetId));
+  assert(!t.analysis.claims.some(x=>x.type==='soloSelf'&&x.speakerId===c.speakerId));
+  assert([...t.analysis.scores.values()].every(n=>n===0));
+  for(const text of ['我没和2号在一起','我不是一个人走','我看见一个人在厨房','5号说，我单走','如果我一个人在厨房','我好像看见5号一个人','梦里我一个人在厨房','我一个人吗？']){
+    assert(!t.extractClaims(text,c.speakerId,1,'s').some(x=>['soloSelf','soloSeen'].includes(x.type)),text);
+  }
+});
+test('单走核对必须同轮同图同地同时；手动补记不冒充口供',()=>{
+  const one=say(5,'报警时我独自在厨房'),other=say(2,'报警时我和5号一起在餐厅');
+  const checks=()=>t.analysis.evidence.filter(e=>e.type==='独处与同行待核对');
+  assert.equal(checks().length,0);t.correctSpeech(other,'报警前我和5号一起在厨房');assert.equal(checks().length,0);
+  t.correctSpeech(other,'报警时我和5号一起在厨房');
+  assert.equal(checks().length,1);assert(checks()[0].informational);assert.equal(checks()[0].quotes.length,2);
+  t.correctSpeech(one,'报警时我在厨房',t.state.players[4].id);assert.equal(checks().length,0);
+  const restored=t.normalizeGame(t.state);assert.equal(restored.speeches[0].soloNoteId,t.state.players[4].id);
+  assert(!t.analysis.claims.some(c=>c.type==='soloSelf'));
+});
 test('原位校正保留身份、时点与首次原文，重新解析但不执行切人指令',()=>{
   const sp=say(1,'我验了3号有刀，我在餐厅'),before={...sp},active=t.state.activeSpeakerId;
   const changed='我验了3号没刀，我在厨房';
