@@ -761,6 +761,7 @@ input,select,textarea{outline:none}
 #reviewDialog{margin:auto;width:min(1180px,96vw);max-width:none;height:min(84dvh,820px);max-height:none;background:var(--surface);color:var(--text);border:1px solid var(--line-strong);border-radius:14px;padding:0}
 #reviewDialog[open]{display:flex;flex-direction:column;overflow:hidden}#reviewDialog::backdrop{background:rgba(0,0,0,.6)}
 .review-layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+#reviewRoster{flex:none;max-height:20dvh;overflow:auto;overflow-wrap:anywhere}
 #reviewList,.review-map{min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;padding:12px}
 .review-map{border-left:1px solid var(--line);background:var(--surface-2)}
 .review-map summary{cursor:pointer;font-weight:650}.review-map .map-board{margin:8px 0;max-height:none}
@@ -1026,6 +1027,7 @@ summary{cursor:pointer}
 <!-- 粘贴名单 -->
 <dialog id="reviewDialog" aria-labelledby="reviewTitle">
   <div class="modal-head"><h3 id="reviewTitle">对照地图</h3><button class="btn sm modal-close" id="closeReview" autofocus>返回发言流</button></div>
+  <details id="reviewRoster" class="map-note" hidden><summary>归档时的席位与职业笔记</summary><div id="reviewRosterText"></div></details>
   <div class="review-layout"><div id="reviewList" aria-label="点选要核对的发言"></div><details open class="review-map"><summary id="reviewMapTitle">地图</summary><div id="reviewBoard" class="map-board"></div><div id="reviewNotes" role="status"></div></details></div>
 </dialog>
 <dialog id="audioDialog" aria-labelledby="audioSettingsTitle">
@@ -1471,7 +1473,7 @@ function renderRoleReference() {
   $('#roleReference').innerHTML=rules.length?referenceCards(rules):esc(role?'本条目保留供笔记与检索；本批尚无可用的已核实能力卡。请以游戏当前版本和房间设置为准。':'选择职业可查看能力边界与来源。');
 }
 
-function roleNames() { return [...new Set([...ROLES,...state.settings.customRoles])]; }
+function roleNames(settings=state.settings) { return [...new Set([...ROLES,...settings.customRoles])]; }
 // 按词标音，避免“警长、占卜师、裁缝”等多音字被逐字转换错。
 const ROLE_PINYIN=Object.fromEntries(`
 鹅:e 鸭子:ya.zi 中立:zhong.li 加拿大鹅:jia.na.da.e 警长:jing.zhang 正义使者:zheng.yi.shi.zhe
@@ -1515,9 +1517,9 @@ function canonicalRole(value) {
   const v = String(value).trim();
   return Object.keys(ROLE_ALIASES).find(k=> k===v || ROLE_ALIASES[k].some(a=>a.toLowerCase()===v.toLowerCase())) || v;
 }
-function locationEntries(mapId) {
+function locationEntries(mapId,settings=state.settings) {
   const known = MAPS.find(m=>m.id===mapId)?.rooms || [];
-  const extra = state.settings.customLocations[mapId] || [];
+  const extra = settings.customLocations[mapId] || [];
   const keys = [...new Set([...known,...extra.map(x=>x.name),...LOCATIONS,...Object.keys(LOCATION_ALIASES)])];
   return keys.map(name=>({name,aliases:[...(LOCATION_ALIASES[name]||[]),...(FLOORPLANS[mapId]?.rooms.find(r=>r.name===name)?.aliases||[]),...(extra.find(x=>x.name===name)?.aliases||[])]}));
 }
@@ -2709,9 +2711,9 @@ function renderRecorder() {
 }
 
 // ==================== 发言解析 ====================
-function buildRefSource() {
+function buildRefSource(players=state.players) {
   const tokens = [];
-  state.players.forEach(p => {
+  players.forEach(p => {
     tokens.push(`${p.seat}号`);
     if (CN_NUM[p.seat]) tokens.push(`${CN_NUM[p.seat]}号`);
     const n = (p.name || '').trim();
@@ -2721,23 +2723,22 @@ function buildRefSource() {
   return uniq.map(escRe).join('|');
 }
 
-function resolveRef(token) {
+function resolveRef(token,players=state.players) {
   const t = String(token || '').trim().replace(/\s+/g, '');
   if (!t) return null;
   let m = t.match(/^(\d{1,2})号?$/);
-  if (m) return playerBySeat(parseInt(m[1], 10));
+  if (m) return players.find(p=>p.seat===Number(m[1]))||null;
   m = t.match(/^([一二三四五六七八九十]+)号?$/);
   if (m) {
     const seat = CN_NUM.indexOf(m[1]);
-    if (seat > 0) return playerBySeat(seat);
+    if (seat > 0) return players.find(p=>p.seat===seat)||null;
   }
-  return state.players.find(p => p.name && p.name.trim() === t) || null;
+  return players.find(p => p.name && p.name.trim() === t) || null;
 }
 
-function extractLegacyClaims(text, speakerId, meeting, speechId) {
+function extractLegacyClaims(text, speakerId, meeting, speechId,refSrc=buildRefSource(),findRef=resolveRef) {
   const out = [];
   if (!speakerId) return out;
-  const refSrc = buildRefSource();
   if (!refSrc) return out;
   const locSrc = [...LOCATIONS].sort((a, b) => b.length - a.length).map(escRe).join('|');
   const roleSrc = [...ROLES].sort((a, b) => b.length - a.length).map(escRe).join('|');
@@ -2756,7 +2757,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
     {
       const re = new RegExp(`(${refSrc}|我|俺)\\s*(?:根本|其实|并)?\\s*(?:没|不|没有)\\s*(?:再)?\\s*(?:和|跟|与)\\s*(${refSrc}|我|俺)\\s*(?:一直|全程)?\\s*(?:在一起|在一块|一起)`, 'g');
       for (const m of sentence.matchAll(re)) {
-        const mapTok = (tok) => (/^(我|俺)$/.test(tok) ? speakerId : (resolveRef(tok) || {}).id || null);
+        const mapTok = (tok) => (/^(我|俺)$/.test(tok) ? speakerId : (findRef(tok) || {}).id || null);
         const aId = mapTok(m[1]);
         const bId = mapTok(m[2]);
         if (!aId || !bId || aId === bId) continue;
@@ -2764,7 +2765,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
       }
       const re2 = new RegExp(`(?:我|俺)\\s*(?:和|跟|与)\\s*(${refSrc})\\s*(?:根本|其实)?\\s*(?:没|不|没有)\\s*(?:在一起|在一块|一起)`, 'g');
       for (const m of sentence.matchAll(re2)) {
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) {
           push({ type: 'denyTogether', aId: speakerId, bId: target.id, targetId: target.id, snippet: sentence });
         }
@@ -2784,7 +2785,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
     {
       const re = new RegExp(`(?:我|俺|我们)(?:一直|全程|刚才|其实)*\\s*(?:和|跟|与)\\s*(${refSrc})\\s*(?:一直|全程)?\\s*(?:在|待在|守在)\\s*(${locSrc})`, 'g');
       for (const m of sentence.matchAll(re)) {
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) {
           push({ type: 'together', targetId: target.id, snippet: sentence });
           push({ type: 'selfLoc', loc: m[2], snippet: sentence });
@@ -2796,12 +2797,12 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
     {
       const re = new RegExp(`(?:我|俺|我们)(?:一直|全程|刚刚|刚才|其实|都)*\\s*(?:和|跟|与)\\s*(${refSrc})\\s*(?:一直|全程|刚才)?\\s*(?:在一起|在一块|一起)`, 'g');
       for (const m of sentence.matchAll(re)) {
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'together', targetId: target.id, snippet: sentence });
       }
       const re2 = new RegExp(`(${refSrc})\\s*(?:和|跟|与)\\s*(?:我|俺)\\s*(?:一直|全程)?\\s*(?:在一起|在一块|一起)`, 'g');
       for (const m of sentence.matchAll(re2)) {
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'together', targetId: target.id, snippet: sentence });
       }
     }
@@ -2818,7 +2819,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
     {
       const re = new RegExp(`(?:看到|看见|撞见|发现|瞄到)\\s*(?:了)?\\s*(${refSrc})\\s*(?:在|往|从|去了|跑到|躲在)\\s*(${locSrc})`, 'g');
       for (const m of sentence.matchAll(re)) {
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'sawAt', targetId: target.id, loc: m[2], snippet: sentence });
       }
     }
@@ -2827,7 +2828,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
     {
       const re = new RegExp(`(${refSrc})\\s*[^。！？!?，,]{0,6}?(?:从|钻|进|出|爬)[^。！？!?，,]{0,3}?(?:管道|通风口|通风管|通风井|井)`, 'g');
       for (const m of sentence.matchAll(re)) {
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) {
           push({ type: 'vent', targetId: target.id, speculative: /可能|好像|应该|估计|怀疑|感觉|似乎/.test(sentence), snippet: sentence });
         }
@@ -2839,8 +2840,8 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
       let matched = false;
       const passive = new RegExp(`(${refSrc})\\s*被\\s*(${refSrc})\\s*(?:给)?\\s*(?:刀|杀|击杀|干掉|捅|拍)`, 'g');
       for (const m of sentence.matchAll(passive)) {
-        const victim = resolveRef(m[1]);
-        const killer = resolveRef(m[2]);
+        const victim = findRef(m[1]);
+        const killer = findRef(m[2]);
         if (killer && victim && killer.id !== victim.id) {
           push({ type: 'kill', killerId: killer.id, victimId: victim.id, speculative: /可能|好像|应该|估计|怀疑|感觉|似乎/.test(sentence), snippet: sentence });
           matched = true;
@@ -2849,8 +2850,8 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
       if (!matched) {
         const ba = new RegExp(`(${refSrc})\\s*(?:把|将)\\s*(${refSrc})\\s*(?:给)?\\s*(?:面刀了?|刀了|刀死|杀了|杀死|击杀了|击杀|干掉了|干掉|捅了|拍了)`, 'g');
         for (const m of sentence.matchAll(ba)) {
-          const killer = resolveRef(m[1]);
-          const victim = resolveRef(m[2]);
+          const killer = findRef(m[1]);
+          const victim = findRef(m[2]);
           if (killer && victim && killer.id !== victim.id) {
             push({ type: 'kill', killerId: killer.id, victimId: victim.id, speculative: /可能|好像|应该|估计|怀疑|感觉|似乎/.test(sentence), snippet: sentence });
             matched = true;
@@ -2860,9 +2861,9 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
       if (!matched) {
         const re = new RegExp(`(${refSrc})\\s*(?:直接|已经)?\\s*(?:面刀了?|刀了|刀死|杀了|杀死|击杀了|击杀|干掉了|干掉|捅了|拍了)\\s*(${refSrc})?`, 'g');
         for (const m of sentence.matchAll(re)) {
-          const killer = resolveRef(m[1]);
+          const killer = findRef(m[1]);
           if (!killer) continue;
-          const victim = m[2] ? resolveRef(m[2]) : null;
+          const victim = m[2] ? findRef(m[2]) : null;
           push({ type: 'kill', killerId: killer.id, victimId: victim ? victim.id : null, speculative: /可能|好像|应该|估计|怀疑|感觉|似乎/.test(sentence), snippet: sentence });
         }
       }
@@ -2874,17 +2875,17 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
       for (const m of sentence.matchAll(direct)) {
         const before = sentence.slice(Math.max(0, m.index - 2), m.index);
         if (/不|没/.test(before)) continue;
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
       }
       const beWolf = new RegExp(`(${refSrc})\\s*(?:肯定|一定|应该)?(?:是|就是)\\s*(?:鸭子|狼|杀手|刺客|坏人|内鬼|刀手)`, 'g');
       for (const m of sentence.matchAll(beWolf)) {
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
       }
       const sus = new RegExp(`(${refSrc})[^。！？!?]{0,6}?(?:有问题|可疑|不干净|像狼|不对劲)`, 'g');
       for (const m of sentence.matchAll(sus)) {
-        const target = resolveRef(m[1]);
+        const target = findRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
       }
     }
@@ -2905,15 +2906,15 @@ function extractLegacyClaims(text, speakerId, meeting, speechId) {
   return out;
 }
 
-function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.mapId) {
+function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.mapId,game=state) {
   if(!speakerId) return [];
-  const entries=locationEntries(mapId);
+  const entries=locationEntries(mapId,game.settings),findRef=token=>resolveRef(token,game.players);
   const locationTokens=entries.flatMap(e=>[e.name,...e.aliases]).sort((a,b)=>b.length-a.length);
   const canonLoc=v=>entries.find(e=>[e.name,...e.aliases].some(x=>x.toLowerCase()===v.toLowerCase()))?.name || v;
-  const roleTokens=roleNames().flatMap(r=>[r,...(ROLE_ALIASES[r]||[])]).sort((a,b)=>b.length-a.length);
+  const roleTokens=roleNames(game.settings).flatMap(r=>[r,...(ROLE_ALIASES[r]||[])]).sort((a,b)=>b.length-a.length);
   const roleSrc=roleTokens.map(escRe).join('|');
   const locSrc=locationTokens.map(escRe).join('|');
-  const refSrc=buildRefSource();
+  const refSrc=buildRefSource(game.players);
   const result=[];
   const seen=new Set();
   let selfContext=false,reportedContext=false,dreamContext=false;
@@ -2938,7 +2939,7 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     };
     if(reported || dream || uncertain || negative || /看到|看见|撞见|发现/.test(clause) || /^(?:\d+号|他|她)/.test(clause))selfContext=false;
     if(reported) continue;
-    const legacy=extractLegacyClaims(clause,speakerId,meeting,speechId);
+    const legacy=extractLegacyClaims(clause,speakerId,meeting,speechId,refSrc,findRef);
     for(const c of legacy) {
       if(dream && ['selfLoc','sawAt','kill','together','vent','accuse'].includes(c.type))continue;
       if(['role','selfLoc','sawAt'].includes(c.type)) continue;
@@ -2958,25 +2959,25 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
       const check=new RegExp(`^我(?:刚才|这轮|本轮)?(?:验了|验过|查了|验|查验)\\s*(${refSrc})\\s*(?:是|显示|结果是|结果)?\\s*(有刀|带刀|动过刀|杀过人|红的|红了|无刀|没刀|没动刀|没杀人|白的|白了)`,'g');
       for(const m of clause.matchAll(check)){
         if(negative && !/^(?:无|没)/.test(m[2]))continue;
-        const p=resolveRef(m[1]);if(p&&p.id!==speakerId)add({type:'check',targetId:p.id,outcome:/^(?:无|没|白)/.test(m[2])?'无刀':'有刀'});
+        const p=findRef(m[1]);if(p&&p.id!==speakerId)add({type:'check',targetId:p.id,outcome:/^(?:无|没|白)/.test(m[2])?'无刀':'有刀'});
       }
       if(/^(?:我|这轮|本轮|我这轮|我本轮)?(?:先|决定|选择)?(?:弃票|跳票|过票|不投票|不投了|不出人|先过)$/.test(clause))add({type:'vote',action:'弃票'});
       if(!negative){
         const vote=new RegExp(`^(?:我|这轮|本轮|我这轮|我本轮)?(?:刚刚|刚才)?(?:建议|决定|选择|先|要|想)?(?:归票|投票给|投给|投了|投|票|出)\\s*(${refSrc})$`,'i');
-        const voted=clause.match(vote);if(voted){const p=resolveRef(voted[1]);if(p)add({type:'vote',targetId:p.id,action:'投票'});}
+        const voted=clause.match(vote);if(voted){const p=findRef(voted[1]);if(p)add({type:'vote',targetId:p.id,action:'投票'});}
         const clear=new RegExp(`我(?:可以|能)?(?:保|认下|认)\\s*(${refSrc})(?:\\s*(?:好人|金水))?|我给\\s*(${refSrc})\\s*(?:金水|好人)|(${refSrc})\\s*(?:是|我认)?(?:金水|好人|铁好人)`,'g');
-        for(const m of clause.matchAll(clear)){const p=resolveRef(m[1]||m[2]||m[3]);if(p&&p.id!==speakerId)add({type:'clear',targetId:p.id});}
+        for(const m of clause.matchAll(clear)){const p=findRef(m[1]||m[2]||m[3]);if(p&&p.id!==speakerId)add({type:'clear',targetId:p.id});}
         const duel=new RegExp(`我(?:和|跟|与)\\s*(${refSrc})\\s*对跳\\s*(${roleSrc})?`,'gi');
-        for(const m of clause.matchAll(duel)){const p=resolveRef(m[1]);if(p&&p.id!==speakerId)add({type:'roleChallenge',targetId:p.id,role:m[2]?canonicalRole(m[2]):''});}
+        for(const m of clause.matchAll(duel)){const p=findRef(m[1]);if(p&&p.id!==speakerId)add({type:'roleChallenge',targetId:p.id,role:m[2]?canonicalRole(m[2]):''});}
         if(/^(?:我(?:刚才|刚刚)?(?:拉铃|拍铃|按铃|报尸|报警)(?:了)?|(?:这轮|本轮)?(?:铃|尸|尸体)是我(?:报|拍|拉)的)$/.test(clause))add({type:'report',action:/铃/.test(clause)?'拉铃':'报尸'});
         const status=[['被禁言',/我(?:刚才|这轮|本轮)?被(?:禁言|消音|静音)(?:了)?/],['被变声',/我(?:刚才|这轮|本轮)?被(?:变声|派对)(?:了)?/],['携带炸弹',/我(?:身上有|拿到|接到|被塞了)(?:个|一个)?炸弹/],['被吞',/我(?:刚才|刚刚)?(?:被吞(?:了)?|被吃(?:了)?|在鹈鹕肚子里)/]];
         for(const [action,re] of status)if(re.test(clause))add({type:'ability',action});
         const ate=new RegExp(`(${refSrc}|我)\\s*(?:刚才|直接)?(?:吞了|吞掉|吃了|吃掉)\\s*(${refSrc})(的尸体)?`,'g');
-        for(const m of clause.matchAll(ate)){const eater=m[1]==='我'?playerById(speakerId):resolveRef(m[1]),victim=resolveRef(m[2]);if(eater&&victim&&eater.id!==victim.id)add({type:'eat',targetId:eater.id,victimId:victim.id,action:m[3]?'吃尸':'吞人 / 吃人'});}
+        for(const m of clause.matchAll(ate)){const eater=m[1]==='我'?game.players.find(p=>p.id===speakerId):findRef(m[1]),victim=findRef(m[2]);if(eater&&victim&&eater.id!==victim.id)add({type:'eat',targetId:eater.id,victimId:victim.id,action:m[3]?'吃尸':'吞人 / 吃人'});}
         const swallowed=new RegExp(`(${refSrc}|我)\\s*被\\s*(${refSrc})\\s*(?:吞了|吞掉|吃了|吃掉)`,'g');
-        for(const m of clause.matchAll(swallowed)){const victim=m[1]==='我'?playerById(speakerId):resolveRef(m[1]),eater=resolveRef(m[2]);if(eater&&victim&&eater.id!==victim.id)add({type:'eat',targetId:eater.id,victimId:victim.id,action:'吞人 / 吃人'});}
+        for(const m of clause.matchAll(swallowed)){const victim=m[1]==='我'?game.players.find(p=>p.id===speakerId):findRef(m[1]),eater=findRef(m[2]);if(eater&&victim&&eater.id!==victim.id)add({type:'eat',targetId:eater.id,victimId:victim.id,action:'吞人 / 吃人'});}
         const corpse=new RegExp(`(${refSrc}|我)\\s*(?:刚才|直接)?(?:吃尸体|吃尸|吃了尸体)`,'g');
-        for(const m of clause.matchAll(corpse)){const p=m[1]==='我'?playerById(speakerId):resolveRef(m[1]);if(p)add({type:'eat',targetId:p.id,action:'吃尸'});}
+        for(const m of clause.matchAll(corpse)){const p=m[1]==='我'?game.players.find(p=>p.id===speakerId):findRef(m[1]);if(p)add({type:'eat',targetId:p.id,action:'吃尸'});}
         if(/我(?:刚才|刚刚)?(?:钻|跳|进|出)(?:了)?(?:管道|通风口|通风井)/.test(clause))add({type:'vent',targetId:speakerId,speculative:false});
       }
     }
@@ -2990,17 +2991,17 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     if(!own && selfContext)follow(clause);
     if(!own)for(const c of legacy.filter(c=>c.type==='selfLoc')){add({...c,loc:canonLoc(c.loc)});own=true;selfContext=true;}
     const sight=new RegExp(`(?:看到|看见|撞见|发现)\\s*(?:了)?\\s*(${refSrc})\\s*(?:当时|刚才|正在)?\\s*(?:在|去了|到了|从)\\s*(${locSrc})`,'gi');
-    for(const m of clause.matchAll(sight)) {const p=resolveRef(m[1]);if(p && p.id!==speakerId)add({type:'sawAt',targetId:p.id,loc:canonLoc(m[2])});}
+    for(const m of clause.matchAll(sight)) {const p=findRef(m[1]);if(p && p.id!==speakerId)add({type:'sawAt',targetId:p.id,loc:canonLoc(m[2])});}
     if(!result.some(c=>c.speechId===speechId && c.snippet===clause && c.type==='sawAt')) {
       const other=new RegExp(`(?:看到|看见|撞见|发现)\\s*(?:了)?\\s*(${refSrc})\\s*在([\\u4e00-\\u9fffA-Za-z]{2,16}?)(?=做任务|做|待着|呆着|呢|$)`,'g');
-      for(const m of clause.matchAll(other)){const p=resolveRef(m[1]);if(p && p.id!==speakerId && !/一起|哪里|这边|那边/.test(m[2]))add({type:'sawAt',targetId:p.id,loc:canonLoc(m[2]),unmapped:true});}
+      for(const m of clause.matchAll(other)){const p=findRef(m[1]);if(p && p.id!==speakerId && !/一起|哪里|这边|那边/.test(m[2]))add({type:'sawAt',targetId:p.id,loc:canonLoc(m[2]),unmapped:true});}
     }
     if(!own) {
       const unknown=clause.match(/(?:我(?:整轮|全程|一直|现在|刚才|都)*在)([\u4e00-\u9fffA-Za-z]{2,16}?)(?=做任务|做|待着|呆着|呢|$)/);
       if(unknown && !/一起|哪里|这边|那边/.test(unknown[1])) {add({type:'selfLoc',loc:canonLoc(unknown[1]),unmapped:true});selfContext=true;}
     }
     const selfKill=new RegExp(`我\\s*(?:把\\s*)?(${refSrc})?\\s*(?:刀了|杀了|刀死|击杀了)\\s*(${refSrc})?`,'g');
-    for(const m of clause.matchAll(selfKill)) add({type:'kill',killerId:speakerId,victimId:resolveRef(m[1]||m[2])?.id||null,speculative:false});
+    for(const m of clause.matchAll(selfKill)) add({type:'kill',killerId:speakerId,victimId:findRef(m[1]||m[2])?.id||null,speculative:false});
     if(/看到|看见|撞见|发现/.test(clause))selfContext=false;
   }
   return result;
@@ -3564,7 +3565,7 @@ function mapTracking(claims, cursor=mapCursor, mapId=state.settings.mapId, trace
   });
   return {visible,latest:[...latest.values()],segments,roomFor};
 }
-function renderFloorplan(tracking,{mapId=state.settings.mapId,zoom=mapZoom,steps=null}={}) {
+function renderFloorplan(tracking,{mapId=state.settings.mapId,zoom=mapZoom,steps=null,person=playerById}={}) {
   const plan=FLOORPLANS[mapId];
   if(!plan)return '<p class="map-note" style="padding-top:14px">此地图暂缺已核对的平面图。报点保留在下方待定位列表，可继续记录和查看原话。</p>';
   const {latest,segments,roomFor}=tracking;
@@ -3590,15 +3591,15 @@ function renderFloorplan(tracking,{mapId=state.settings.mapId,zoom=mapZoom,steps
       const top=Math.min(...points.map(p=>p[1]))+12,bottom=Math.max(...points.map(p=>p[1]))-12;
       const gap=Math.min(25,(right-left)/Math.max(1,Math.min(count,3)-1));
       const x=clamp(room.x+(index-(Math.min(count,3)-1)/2)*gap,left,right),y=clamp(room.y+18,top,bottom);
-      const p=playerById(c.type==='selfLoc'?c.speakerId:c.targetId);
-      const label=clustered?`${room.name}共有${count}条最新报点，展开列表`:`${displayName(p)} · R${c.meeting} · ${room.name} · ${c.type==='selfLoc'?'自报':displayName(playerById(c.speakerId))+'目击'}：${c.snippet}`;
+      const p=person(c.type==='selfLoc'?c.speakerId:c.targetId);
+      const label=clustered?`${room.name}共有${count}条最新报点`:`${displayName(p)} · R${c.meeting} · ${room.name} · ${c.type==='selfLoc'?'自报':displayName(person(c.speakerId))+'目击'}：${c.snippet}`;
       return `<g class="floor-pin ${!clustered && c.type==='sawAt'?'witness':''}" ${steps?'role="img"':`role="button" tabindex="0" ${clustered?`data-room="${esc(room.name)}"`:`data-goto="${c.speechId}"`}`} aria-label="${esc(label)}" transform="translate(${x},${y})"><title>${esc(label)}</title><circle r="12"/><text y="4">${clustered?'+'+(count-2):p?.seat||'?'}</text></g>`;
     }).join('')}</g>${(steps||[]).map((c,i)=>{const r=roomFor(c);if(!r)return '';const repeat=steps.slice(0,i).filter(k=>roomFor(k)===r).length;
-      return `<g class="review-step ${c.type==='sawAt'?'witness':''}" transform="translate(${r.x+repeat*24},${r.y-22})"><title>${esc(reviewPoint(c))}</title><circle r="12"/><text y="5">${i+1}</text></g>`;
+      return `<g class="review-step ${c.type==='sawAt'?'witness':''}" transform="translate(${r.x+repeat*24},${r.y-22})"><title>${esc(reviewPoint(c,person))}</title><circle r="12"/><text y="5">${i+1}</text></g>`;
     }).join('')}</svg>`;
 }
-function reviewPoint(c){
-  const seat=id=>{const p=playerById(id);return p?p.seat+'号':'未知玩家';};
+function reviewPoint(c,person){
+  const seat=id=>{const p=person(id);return p?p.seat+'号':'未知玩家';};
   return c.type==='sawAt'?`${seat(c.speakerId)}目击${seat(c.targetId)}在${c.loc}`:`${seat(c.speakerId)}自报：${c.loc}`;
 }
 let review=null;
@@ -3620,23 +3621,33 @@ function selectReviewSpeech(id){
   const routeOwner=anchor?.playerId,own=tracking.visible.filter(c=>c.type==='selfLoc'&&c.speakerId===routeOwner);
   tracking.segments=mapTracking(own,null,mapId,true).segments;
   const stops=own.filter((c,i)=>i===0||c.loc!==own[i-1].loc);
-  const trail=stops.length>1?`<p class="review-trail"><b>${esc(playerById(routeOwner)?.seat)}号本轮自报路线</b> · ${stops.map(c=>esc(c.loc)+(tracking.roomFor(c)?'':'（待定位）')).join(' → ')}</p>`:'';
+  const trail=stops.length>1?`<p class="review-trail"><b>${esc(review.person(routeOwner)?.seat)}号本轮自报路线</b> · ${stops.map(c=>esc(c.loc)+(tracking.roomFor(c)?'':'（待定位）')).join(' → ')}</p>`:'';
   $('#reviewMapTitle').textContent=(MAPS.find(m=>m.id===mapId)?.name||'地图')+' · 第 '+round+' 轮';
-  $('#reviewBoard').innerHTML=renderFloorplan(tracking,{mapId,zoom:1,steps:shown});
+  $('#reviewBoard').innerHTML=renderFloorplan(tracking,{mapId,zoom:1,steps:shown,person:review.person});
   $('#reviewNotes').innerHTML=(points.length?'':anchor?'这条发言没有报点，地图保留此前的位置。':'截至这条发言，本轮还没有报点。')+
-    shown.map((c,n)=>`<div>${n+1}. ${esc(reviewPoint(c))}${tracking.roomFor(c)?'':'（待定位）'}</div>`).join('')+trail;
+    shown.map((c,n)=>`<div>${n+1}. ${esc(reviewPoint(c,review.person))}${tracking.roomFor(c)?'':'（待定位）'}</div>`).join('')+trail;
 }
 function openMapReview(){
   const list=$('#speechList'),bounds=list.getBoundingClientRect();
   const first=$$('.speech[data-speech]',list).find(el=>el.getBoundingClientRect().bottom>Math.max(0,bounds.top));
-  const rows=state.speeches.slice(),points=new Map();
-  for(const c of analysis.claims)if(['selfLoc','sawAt'].includes(c.type)){
+  showReview(state,analysis.claims,first?.dataset.speech);
+}
+function showReview(game,claims,first,archive=null){
+  const rows=game.speeches.slice(),points=new Map(),person=id=>game.players.find(p=>p.id===id);
+  for(const c of claims)if(['selfLoc','sawAt'].includes(c.type)){
     if(!points.has(c.speechId))points.set(c.speechId,[]);points.get(c.speechId).push(c);
   }
-  review={rows,points,first:first?.dataset.speech};
-  $('#reviewList').innerHTML=rows.slice().reverse().map(s=>{const p=playerById(s.playerId);
+  review={rows,points,first,person,archive};
+  $('#reviewTitle').textContent=archive?'历史复盘 · 只读 · '+new Date(archive.date).toLocaleDateString('zh-CN'):'对照地图';
+  $('#closeReview').textContent=archive?'返回对局记录':'返回发言流';
+  $('#reviewRoster').hidden=!archive;$('#reviewRoster').open=!!archive&&!rows.length;
+  $('#reviewRosterText').innerHTML=archive?game.players.map(p=>{
+    const notes=game.roleNotes.filter(n=>n.playerId===p.id);
+    return `<div>${p.seat}号 ${esc(p.name)} · ${p.alive?'存活':'出局'}${notes.map(n=>` · 第 ${n.meeting} 轮标记：${esc(n.role)}`).join('')}</div>`;
+  }).join(''):'';
+  $('#reviewList').innerHTML=rows.slice().reverse().map(s=>{const p=person(s.playerId);
     return `<button class="review-item" data-review="${esc(s.id)}"><small>第 ${s.meeting} 轮 · ${p?esc(p.seat+'号 '+p.name):'待归属'} · ${fmtTime(s.ts)}</small>${esc(s.text)}</button>`;
-  }).join('')||'<p class="map-note">还没有发言。记录第一条后，就可以在这里对照地图。</p>';
+  }).join('')||(archive?'<p class="map-note">这局没有保存发言原文，可查看归档时的职业笔记。</p>':'<p class="map-note">还没有发言。记录第一条后，就可以在这里对照地图。</p>');
   $('#reviewDialog').showModal();
   const initial=review.first||rows.at(-1)?.id;
   if(initial){selectReviewSpeech(initial);$(`#reviewList [data-review="${initial}"]`).scrollIntoView({block:'nearest'});}
@@ -4305,6 +4316,7 @@ function renderHistory() {
         </div>
         <div class="hi-sus">嫌疑 Top：${top}</div>
         <div class="hi-actions">
+          ${rec.speeches?.length||rec.roleNotes?.length?`<button class="btn sm" data-review-history="${rec.id}">只读复盘</button> <button class="btn sm ghost" data-export-history="${rec.id}">导出这一局</button>`:'<span class="panel-sub">仅存摘要，未保存发言全文</span>'}
           <button class="btn sm ghost" data-del-history="${rec.id}">删除</button>
         </div>
       </div>
@@ -4312,6 +4324,15 @@ function renderHistory() {
   }).join('');
 }
 
+function readArchive(id,download=false){
+  const rec=history.find(h=>h.id===id);if(!rec)return;
+  let game;
+  try{game=normalizeGame({...rec,meeting:rec.meetingCount,meetingActive:false});}
+  catch{toast('这条历史记录不完整，无法打开。','warn');return;}
+  if(download){downloadGame(game,'ggd-archive-game',rec.date);return;}
+  const claims=game.speeches.flatMap(s=>extractClaims(s.text,s.playerId,s.meeting,s.id,s.mapId,game));
+  showReview(game,claims,null,rec);
+}
 function deleteHistory(id) {
   if(!persistHistory(history.filter(x => x.id !== id)))return;
   renderHistory();
@@ -4336,33 +4357,36 @@ function exportCurrentGame() {
     toast('当前没有可导出的对局', 'warn');
     return;
   }
+  downloadGame(state,'ggd-current-game',Date.now());
+}
+function downloadGame(game,prefix,date){
   const payload = {
     type: 'ggd-copilot-game',
     version: 3,
     exportedAt: new Date().toISOString(),
     state: {
-      players: state.players,
-      speeches: state.speeches,
-      meeting: state.meeting,
-      meetingActive: state.meetingActive,
-      everStarted: state.everStarted,
-      startedAt: state.startedAt,
-      activeSpeakerId: state.activeSpeakerId,
-      roleNotes: state.roleNotes,
-      turnOrder: state.turnOrder,
-      settings: { ...state.settings, scene: '', sceneSet: false }
+      players: game.players,
+      speeches: game.speeches,
+      meeting: game.meeting,
+      meetingActive: game.meetingActive,
+      everStarted: game.everStarted,
+      startedAt: game.startedAt,
+      activeSpeakerId: game.activeSpeakerId,
+      roleNotes: game.roleNotes,
+      turnOrder: game.turnOrder,
+      settings: { ...game.settings, scene: '', sceneSet: false }
     }
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-  a.download = `ggd-current-game-${stamp}.json`;
+  const stamp = new Date(date).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  a.download = `${prefix}-${stamp}.json`;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1200);
-  toast('已导出当前对局', 'success');
+  toast('已导出对局', 'success');
 }
 
 async function importCurrentGame(file) {
@@ -4981,7 +5005,7 @@ function bindEvents() {
   $('#closeReview').addEventListener('click',()=>reviewDialog.close());
   $('#reviewList').addEventListener('click',e=>{const b=e.target.closest('[data-review]');if(b)selectReviewSpeech(b.dataset.review);});
   reviewDialog.addEventListener('close',()=>{
-    if(review?.selected&&review.selected!==review.first){
+    if(!review?.archive&&review?.selected&&review.selected!==review.first){
       $(`#speechList [data-speech="${review.selected}"]`)?.scrollIntoView({block:'nearest'});
     }
     review=null;$('#reviewList').innerHTML='';$('#reviewBoard').innerHTML='';
@@ -5199,6 +5223,8 @@ function bindEvents() {
   });
   $('#exportHistoryBtn').addEventListener('click', exportHistory);
   $('#historyList').addEventListener('click', (e) => {
+    const action=e.target.closest('[data-review-history],[data-export-history]');
+    if(action){readArchive(action.dataset.reviewHistory||action.dataset.exportHistory,!!action.dataset.exportHistory);return;}
     const btn = e.target.closest('[data-del-history]');
     if (btn) deleteHistory(btn.dataset.delHistory);
   });

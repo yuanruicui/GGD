@@ -1,5 +1,6 @@
 """先运行 python3 scripts/build_vercel.py，再用安装了 Playwright 的 Python 运行。"""
 from pathlib import Path
+import json
 from playwright.sync_api import sync_playwright
 
 
@@ -49,9 +50,49 @@ def verify(browser, width, filename):
     page.locator("#closeReview").click()
     assert not page.locator("#reviewDialog").is_visible()
     assert page.locator('#speechList .speech').filter(has_text="我是工程师").is_visible()
+    # 模拟归档 A，而 B 继续开会；旧局的昵称与地点别名只能从 A 解析。
+    old = {"id":"old", "date":1700000000000, "meetingCount":2, "speechCount":2,
+           "players":[{"id":"a1","name":"青竹"},{"id":"a2","name":"小麦"}],
+           "settings":{"mapId":"bloodhaven","customLocations":{"bloodhaven":[{"name":"教堂","aliases":["老地方"]}]}},
+           "roleNotes":[{"role":"侦探","playerId":"a2","meeting":2}],
+           "speeches":[{"id":"s1","playerId":"a1","meeting":1,"mapId":"bloodhaven","text":"我在老地方"},
+                       {"id":"s2","playerId":"a1","meeting":2,"mapId":"bloodhaven","text":"我看到小麦在太平间"}]}
+    archives=[old,dict(old,id="notes",speeches=[],speechCount=0),{"id":"legacy","date":1600000000000,"count":5}]
+    page.evaluate("a=>localStorage.setItem('ggd_copilot_history_v1',JSON.stringify(a))",archives)
+    page.reload()
+    current=page.evaluate("JSON.stringify(GGD.state)")
+    original=page.evaluate("localStorage.getItem('ggd_copilot_history_v1')")
+    if width<768:
+        page.locator("#moreBtn").click()
+        page.locator("#moreHistoryBtn").click()
+    else:
+        page.locator("#historyBtn").click()
+    assert "仅存摘要" in page.locator("#historyList").inner_text()
+    page.locator('[data-review-history="notes"]').click()
+    assert "侦探" in page.locator("#reviewRosterText").inner_text()
+    assert "没有保存发言原文" in page.locator("#reviewList").inner_text()
+    page.keyboard.press("Escape")
+    page.locator('[data-review-history="old"]').click()
+    assert "历史复盘 · 只读" in page.locator("#reviewTitle").inner_text()
+    assert "1号目击2号在太平间" in notes.inner_text()
+    items.filter(has_text="我在老地方").click()
+    assert "1号自报：教堂" in notes.inner_text()
+    assert not board.locator(".floor-pin.witness").count()
+    assert page.evaluate("JSON.stringify(GGD.state)")==current
+    page.evaluate("GGD.commitSpeech('本局继续记录','mic',GGD.state.players[1].id)")
+    assert "本局继续记录" not in page.locator("#reviewList").inner_text()
+    page.locator("#closeReview").click()
+    assert page.locator("#historyModal").is_visible()
+    with page.expect_download() as download:
+        page.locator('[data-export-history="old"]').click()
+    data=json.loads(Path(download.value.path()).read_text())["state"]
+    assert data["players"][1]["name"]=="小麦" and data["roleNotes"][0]["role"]=="侦探" and len(data["speeches"])==2
+    assert page.evaluate("localStorage.getItem('ggd_copilot_history_v1')")==original
+    page.locator('#historyModal .modal-close').click()
+    assert page.evaluate("GGD.state.speeches.at(-1).text")=="本局继续记录"
     assert not errors, errors
     context.close()
-    print("PASS", width, filename, "空态、时点、路径、目击、无地点、布局与返回")
+    print("PASS", width, filename, "对照地图、历史只读隔离、后台发言、旧摘要与单局导出")
 
 
 with sync_playwright() as pw:
