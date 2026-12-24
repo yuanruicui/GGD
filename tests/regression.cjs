@@ -25,7 +25,7 @@ vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../we
 const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
-const research=fs.readFileSync(path.join(__dirname,'../docs/research-v4.13/04_话术与情景.md'),'utf8');
+const research=fs.readFileSync(path.join(__dirname,'fixtures/话术与情景.md'),'utf8');
 test('归档写满时当前局仍可恢复；腾出空间后重试才清局',()=>{
   say(1,'我是警长');t.saveRoleNote(t.state.players[1].id,'工程师');
   const saved=storage.get('ggd_copilot_state_v3'),oldWrite=ctx.localStorage.setItem;
