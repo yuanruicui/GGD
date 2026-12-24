@@ -758,6 +758,16 @@ input,select,textarea{outline:none}
 .floor-pin.witness circle{fill:#45371c;stroke:#fbbf24;stroke-dasharray:4 3}
 .floor-pin:focus circle,.floor-pin:hover circle{stroke:#fff;stroke-width:4}
 .floor-pin text{fill:#fff;text-anchor:middle;font:600 12px var(--mono);pointer-events:none}
+#reviewDialog{margin:auto;width:min(1180px,96vw);max-width:none;height:min(84dvh,820px);max-height:none;background:var(--surface);color:var(--text);border:1px solid var(--line-strong);border-radius:14px;padding:0}
+#reviewDialog[open]{display:flex;flex-direction:column;overflow:hidden}#reviewDialog::backdrop{background:rgba(0,0,0,.6)}
+.review-layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+#reviewList,.review-map{min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;padding:12px}
+.review-map{border-left:1px solid var(--line);background:var(--surface-2)}
+.review-map summary{cursor:pointer;font-weight:650}.review-map .map-board{margin:8px 0;max-height:none}
+.review-item{display:block;width:100%;padding:10px 12px;text-align:left;color:var(--text);border:1px solid transparent;border-bottom-color:var(--line);overflow-wrap:anywhere}
+.review-item small{display:block;color:var(--muted);margin-bottom:3px}.review-item[aria-current=true]{background:var(--accent-dim);border-color:var(--accent);border-radius:8px}
+#reviewNotes{font-size:.875rem;overflow-wrap:anywhere}.review-step circle{fill:#085445;stroke:#86ffe5;stroke-width:3}.review-step.witness circle{fill:#604414;stroke:#ffce73;stroke-dasharray:4 2}.review-step text{fill:white;text-anchor:middle;font:bold 16px var(--mono)}
+@media(max-width:760px){#reviewDialog{width:100%;height:95dvh;margin:auto 0 0;border-radius:14px 14px 0 0}.review-layout{display:flex;flex-direction:column}.review-map{order:-1;flex:none;max-height:44dvh;border:0;border-bottom:1px solid var(--line);padding:8px 12px}.review-map .floorplan{max-height:25dvh}#reviewList{flex:1}}
 .floor-route{stroke:#5eead4;stroke-width:3;fill:none;stroke-dasharray:8 5;opacity:.8}
 .map-toolbar,.map-replay{display:flex;align-items:center;gap:7px;padding:0 14px 12px;flex-wrap:wrap}
 .map-replay input{flex:1;min-width:70px;accent-color:var(--accent)}.map-replay output{font-size:11px;color:var(--muted);width:100%}
@@ -914,6 +924,7 @@ summary{cursor:pointer}
           <input id="manualInput" autocomplete="off" aria-label="手动补录发言" placeholder="手动补录：输入发言，回车记到当前发言人">
           <button class="btn" id="importBtn">整段粘贴</button>
         </div>
+        <div id="demoVerdict" class="live-box" aria-live="polite" hidden></div>
           <div class="tip" id="sharedAudioControls" hidden><span id="sharedAudioStatus" role="status"></span> <button class="btn sm" id="releaseSharedAudio">结束共享</button></div>
         <div class="rec-mobile-nav">
           <button class="btn sm" id="mobilePrevBtn">‹ 上一位</button>
@@ -939,6 +950,7 @@ summary{cursor:pointer}
           <span class="panel-title">发言流</span>
           <span class="panel-sub" id="speechCount">0 条</span>
           <span class="spacer"></span>
+          <button class="btn sm" id="reviewBtn" aria-haspopup="dialog" aria-controls="reviewDialog">对照地图</button>
           <span class="panel-sub">悬停可改归属 / 删除</span>
         </div>
         <div class="speech-list" id="speechList"></div>
@@ -1012,6 +1024,10 @@ summary{cursor:pointer}
 </nav>
 
 <!-- 粘贴名单 -->
+<dialog id="reviewDialog" aria-labelledby="reviewTitle">
+  <div class="modal-head"><h3 id="reviewTitle">对照地图</h3><button class="btn sm modal-close" id="closeReview" autofocus>返回发言流</button></div>
+  <div class="review-layout"><div id="reviewList" aria-label="点选要核对的发言"></div><details open class="review-map"><summary id="reviewMapTitle">地图</summary><div id="reviewBoard" class="map-board"></div><div id="reviewNotes" role="status"></div></details></div>
+</dialog>
 <dialog id="audioDialog" aria-labelledby="audioSettingsTitle">
   <div class="modal-head"><h3 id="audioSettingsTitle">录音设置</h3><button type="button" class="btn sm modal-close" id="closeAudioSettings" autofocus>完成</button></div>
   <div class="modal-body audio-options">
@@ -2505,7 +2521,8 @@ function commitSpeech(raw, source = 'manual', forcedPlayerId = null, opts = {}) 
   let text = String(raw || '').replace(/\s+/g, ' ').trim();
   if (!text) return null;
   if (text.length > 1000) text = text.slice(0, 1000);
-  const detected = detectSpeaker(text);
+  // 演示已指定席位；句首「阿凯，……」是称呼对方，不是待裁掉的发言人前缀。
+  const detected = source==='demo'?{playerId:null,text}:detectSpeaker(text);
   text = detected.text;
   const commandInput = source === 'mic' || source === 'manual';
   if(commandInput && state.settings.autoRoundCmd && /^(?:开始会议|下一轮会议|开会)[。！!\s]*$/.test(text)) {
@@ -2615,6 +2632,12 @@ function renderRecorder() {
     ? (p.name.trim() ? `${displayName(p)} · ${p.seat}号` : displayName(p))
     : '未选择';
   const busy = wantListen || demoRun;
+  const sample=state.players.length>0&&state.players.every(p=>p.id.startsWith('demo_'));
+  $('#demoBtn').textContent=sample?'换一局演示':'演示一局';
+  const solved=finishedDemo();
+  const verdict=$('#demoVerdict');
+  verdict.hidden=!solved;
+  verdict.innerHTML=solved?`<strong>剧本揭晓 · ${solved.killer}号${DEMO_NAMES[solved.killer-1]}（${esc(solved.role)}）被投出</strong><p>${esc(solved.solution)}</p><div>${solved.lines.flatMap((l,i)=>l.clue?[`<button class="btn sm" data-demo-quote="${esc(state.speeches[i].id)}">${esc(l.clue)} ↗</button>`]:[]).join(' ')}</div>`:'';
   const phoneLocal = state.settings.scene === 'phone_local';
   $('#micBtn').classList.toggle('on', busy);
   $('#micLabel').textContent = demoRun ? '停止演示' : (wantListen ? '停止自动记录' : (phoneLocal ? '手动开启麦克风' : '开始自动记录'));
@@ -2629,7 +2652,9 @@ function renderRecorder() {
     hint.style.display = 'block';
     live.innerHTML = '';
     if (demoRun) {
-      hint.textContent = '演示进行中：示例发言会逐条进入记录，右侧自动更新研判。';
+      hint.textContent = activeDemo.title+'｜'+activeDemo.hint;
+    } else if(sample && !wantListen && activeDemo?.map===state.settings.mapId) {
+      hint.textContent = activeDemo.title+'｜'+activeDemo.hint+' 可以点「对照地图」复盘，也可以换一局。';
     } else if (phoneLocal && !wantListen) {
       hint.textContent = '本机快速记录：用输入法键盘听写或手动补录；开麦可能和游戏语音冲突。' + (state.settings.autoAdvance ? '每记完一条会切下一位。' : '当前已关闭自动切人。');
     } else if (!speechSupported()) {
@@ -2893,6 +2918,8 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
   const seen=new Set();
   let selfContext=false,reportedContext=false,dreamContext=false;
   const parts=String(text).match(/[^，,。！？!?；;\n]+[，,。！？!?；;\n]?/g)||[];
+  const moveVerb='(?:出发)?(?:走到|跑到|回到|经过|路过|去了|到了|到|去|回|在)';
+  const nextStop=new RegExp(`^\\s*(?:然后|后来|之后|再|最后|接着|又|先)*(?:又)?${moveVerb}(?:了)?\\s*(${locSrc})`,'i');
   for(const [clauseIndex,part] of parts.entries()) {
     const clause=part.replace(/[，,。！？!?；;\n]$/,'').trim();
     if(!clause)continue;
@@ -2909,11 +2936,11 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
       if(seen.has(key))return;seen.add(key);
       result.push({...c,speakerId,meeting,speechId,mapId,timeKey,snippet:clause});
     };
+    if(reported || dream || uncertain || negative || /看到|看见|撞见|发现/.test(clause) || /^(?:\d+号|他|她)/.test(clause))selfContext=false;
     if(reported) continue;
     const legacy=extractLegacyClaims(clause,speakerId,meeting,speechId);
     for(const c of legacy) {
       if(dream && ['selfLoc','sawAt','kill','together','vent','accuse'].includes(c.type))continue;
-      if(c.type==='selfLoc' && !negative && !uncertain) { add({...c,loc:canonLoc(c.loc)});selfContext=true;continue; }
       if(['role','selfLoc','sawAt'].includes(c.type)) continue;
       if(negative && !['denyTogether','defend'].includes(c.type)) continue;
       if(uncertain && ['together','kill','vent','accuse'].includes(c.type)) c.speculative=true;
@@ -2955,14 +2982,13 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     }
     if(negative || uncertain || dream) continue;
     // 路线按文字顺序保留；多个位置本身不增加嫌疑。
-    const selfRe=new RegExp(`(?:我(?:们|和[^，。]{1,12})?(?:整轮|全程|一直|刚才|刚刚|现在|当时|都|就|先|后来|报警时|开会前)*\\s*(?:在|到了|去了|到|从|待在|守在)|I(?: am|'m| was)? (?:in|at))\\s*(${locSrc})`,'gi');
-    let own=false,routeTail=clause;
-    for(const m of clause.matchAll(selfRe)) {add({type:'selfLoc',loc:canonLoc(m[1])});own=true;selfContext=true;routeTail=clause.slice(m.index+m[0].length);}
-    if(selfContext) {
-      const route=new RegExp(`^\\s*(?:然后|后来|之后|再|最后|接着)?(?:又|回)?(?:去了|到了|到|去|在)\\s*(${locSrc})`,'i');
-      const m=routeTail.match(route);
-      if(m)add({type:'selfLoc',loc:canonLoc(m[1])});
-    }
+    const selfRe=new RegExp(`(?:我(?:们|和[^，。]{1,12})?(?:整轮|全程|一直|刚才|刚刚|现在|当时|都|就|先|后来|报警时|开会前)*\\s*(?:从|待在|守在|蹲在|${moveVerb})(?:了)?|I(?: am|'m| was)? (?:in|at))\\s*(${locSrc})`,'gi');
+    let own=false;
+    const stop=loc=>{result.push({type:'selfLoc',loc:canonLoc(loc),speakerId,meeting,speechId,mapId,timeKey,snippet:clause});own=true;selfContext=true;};
+    function follow(tail){let m;while((m=tail.match(nextStop))){stop(m[1]);tail=tail.slice(m[0].length);}}
+    for(const m of clause.matchAll(selfRe)){stop(m[1]);follow(clause.slice(m.index+m[0].length));}
+    if(!own && selfContext)follow(clause);
+    if(!own)for(const c of legacy.filter(c=>c.type==='selfLoc')){add({...c,loc:canonLoc(c.loc)});own=true;selfContext=true;}
     const sight=new RegExp(`(?:看到|看见|撞见|发现)\\s*(?:了)?\\s*(${refSrc})\\s*(?:当时|刚才|正在)?\\s*(?:在|去了|到了|从)\\s*(${locSrc})`,'gi');
     for(const m of clause.matchAll(sight)) {const p=resolveRef(m[1]);if(p && p.id!==speakerId)add({type:'sawAt',targetId:p.id,loc:canonLoc(m[2])});}
     if(!result.some(c=>c.speechId===speechId && c.snippet===clause && c.type==='sawAt')) {
@@ -2975,6 +3001,7 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     }
     const selfKill=new RegExp(`我\\s*(?:把\\s*)?(${refSrc})?\\s*(?:刀了|杀了|刀死|击杀了)\\s*(${refSrc})?`,'g');
     for(const m of clause.matchAll(selfKill)) add({type:'kill',killerId:speakerId,victimId:resolveRef(m[1]||m[2])?.id||null,speculative:false});
+    if(/看到|看见|撞见|发现/.test(clause))selfContext=false;
   }
   return result;
 }
@@ -3523,34 +3550,34 @@ function locationClaims() {
     (mapSource==='all' || c.type===mapSource));
 }
 // 回放位置按提取顺序截取；未知地点断开轨迹，跨轮与目击不混接。
-function mapTracking(claims, cursor=mapCursor) {
+function mapTracking(claims, cursor=mapCursor, mapId=state.settings.mapId, tracePlayer=mapPlayer) {
   const visible=claims.slice(0,cursor===null?claims.length:Math.max(0,Math.min(cursor,claims.length)));
-  const plan=FLOORPLANS[state.settings.mapId];
+  const plan=FLOORPLANS[mapId];
   const roomFor=c=>plan?.rooms.find(r=>r.name===c.loc || r.aliases.some(a=>a.toLowerCase()===c.loc.toLowerCase()));
   const latest=new Map(), previous=new Map(), segments=[];
   visible.forEach(c=>{
     latest.set([c.meeting,c.type,c.type==='selfLoc'?c.speakerId:c.targetId,c.type==='sawAt'?c.speakerId:''].join('|'),c);
     if(c.type!=='selfLoc')return;
     const key=c.meeting+'|'+c.speakerId, room=roomFor(c), prev=previous.get(key);
-    if(mapPlayer && room && prev?.room && room.name!==prev.room.name)segments.push({from:prev.room,to:room,claim:c});
+    if(tracePlayer && room && prev?.room && room.name!==prev.room.name)segments.push({from:prev.room,to:room,claim:c});
     previous.set(key,{room});
   });
   return {visible,latest:[...latest.values()],segments,roomFor};
 }
-function renderFloorplan(tracking) {
-  const plan=FLOORPLANS[state.settings.mapId];
+function renderFloorplan(tracking,{mapId=state.settings.mapId,zoom=mapZoom,steps=null}={}) {
+  const plan=FLOORPLANS[mapId];
   if(!plan)return '<p class="map-note" style="padding-top:14px">此地图暂缺已核对的平面图。报点保留在下方待定位列表，可继续记录和查看原话。</p>';
   const {latest,segments,roomFor}=tracking;
-  const width=`${mapZoom*100}%`;
+  const width=`${zoom*100}%`, arrow=steps?'reviewArrow':'routeArrow';
   const roomClaims=new Map();
   latest.forEach(c=>{const room=roomFor(c);if(room){if(!roomClaims.has(room.name))roomClaims.set(room.name,[]);roomClaims.get(room.name).push(c);}});
   const occupied=new Set(roomClaims.keys());
   const offsets=new Map();
   return `<svg class="floorplan" viewBox="0 0 ${plan.width} ${plan.height}" style="width:${width}" role="group" aria-label="${esc(plan.title)}房间平面图">
-    <defs><marker id="routeArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5eead4"/></marker></defs>
+    <defs><marker id="${arrow}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5eead4"/></marker></defs>
     ${plan.image?`<image href="${plan.image}" width="${plan.width}" height="${plan.height}" preserveAspectRatio="none"/>`:`<path d="${plan.corridors}" stroke="#273440" stroke-width="26" fill="none" stroke-linejoin="round"/>
     <g>${plan.rooms.map(r=>`<polygon class="floor-room ${occupied.has(r.name)?'occupied':''}" points="${r.points}"><title>${esc(r.name)} / ${esc(r.aliases[0])}</title></polygon>`).join('')}</g>`}
-    <g>${segments.map(({from,to,claim})=>`<path class="floor-route" d="M${from.x},${from.y+18} L${to.x},${to.y+18}" marker-end="url(#routeArrow)"><title>R${claim.meeting} ${esc(from.name)} → ${esc(to.name)}，口述先后</title></path>`).join('')}</g>
+    <g>${segments.map(({from,to,claim})=>`<path class="floor-route" d="M${from.x},${from.y+18} L${to.x},${to.y+18}" marker-end="url(#${arrow})"><title>R${claim.meeting} ${esc(from.name)} → ${esc(to.name)}，口述先后</title></path>`).join('')}</g>
     ${plan.image?'':`<g>${plan.rooms.map(r=>`<text class="floor-label" x="${r.x}" y="${r.y-4}">${esc(r.name)}</text>`).join('')}</g>`}
     <g>${latest.map(c=>{
       const room=roomFor(c);if(!room)return '';
@@ -3565,8 +3592,55 @@ function renderFloorplan(tracking) {
       const x=clamp(room.x+(index-(Math.min(count,3)-1)/2)*gap,left,right),y=clamp(room.y+18,top,bottom);
       const p=playerById(c.type==='selfLoc'?c.speakerId:c.targetId);
       const label=clustered?`${room.name}共有${count}条最新报点，展开列表`:`${displayName(p)} · R${c.meeting} · ${room.name} · ${c.type==='selfLoc'?'自报':displayName(playerById(c.speakerId))+'目击'}：${c.snippet}`;
-      return `<g class="floor-pin ${!clustered && c.type==='sawAt'?'witness':''}" role="button" tabindex="0" ${clustered?`data-room="${esc(room.name)}"`:`data-goto="${c.speechId}"`} aria-label="${esc(label)}" transform="translate(${x},${y})"><title>${esc(label)}</title><circle r="12"/><text y="4">${clustered?'+'+(count-2):p?.seat||'?'}</text></g>`;
-    }).join('')}</g></svg>`;
+      return `<g class="floor-pin ${!clustered && c.type==='sawAt'?'witness':''}" ${steps?'role="img"':`role="button" tabindex="0" ${clustered?`data-room="${esc(room.name)}"`:`data-goto="${c.speechId}"`}`} aria-label="${esc(label)}" transform="translate(${x},${y})"><title>${esc(label)}</title><circle r="12"/><text y="4">${clustered?'+'+(count-2):p?.seat||'?'}</text></g>`;
+    }).join('')}</g>${(steps||[]).map((c,i)=>{const r=roomFor(c);if(!r)return '';const repeat=steps.slice(0,i).filter(k=>roomFor(k)===r).length;
+      return `<g class="review-step ${c.type==='sawAt'?'witness':''}" transform="translate(${r.x+repeat*24},${r.y-22})"><title>${esc(reviewPoint(c))}</title><circle r="12"/><text y="5">${i+1}</text></g>`;
+    }).join('')}</svg>`;
+}
+function reviewPoint(c){
+  const seat=id=>{const p=playerById(id);return p?p.seat+'号':'未知玩家';};
+  return c.type==='sawAt'?`${seat(c.speakerId)}目击${seat(c.targetId)}在${c.loc}`:`${seat(c.speakerId)}自报：${c.loc}`;
+}
+let review=null;
+function selectReviewSpeech(id){
+  const i=review.rows.findIndex(s=>s.id===id);if(i<0)return;
+  const sp=review.rows[i],points=review.points.get(id)||[];
+  review.selected=id;
+  $('#reviewList [aria-current="true"]')?.removeAttribute('aria-current');
+  $(`#reviewList [data-review="${id}"]`).setAttribute('aria-current','true');
+  const mapId=sp.mapId,round=sp.meeting;
+  const past=review.rows.slice(0,i+1).filter(s=>s.mapId===mapId&&s.meeting===round);
+  const previous=past.filter(s=>review.points.get(s.id)?.length);
+  // 无地点时保留先前选中的图，但不可跨轮、跨图或保留未来的报点。
+  const anchor=points.length?sp:previous.find(s=>s.id===review.anchor)||previous.at(-1);
+  review.anchor=anchor?.id;
+  const shown=anchor?(review.points.get(anchor.id)||[]):[];
+  const cutoff=anchor?past.indexOf(anchor)+1:0;
+  const tracking=mapTracking(past.slice(0,cutoff).flatMap(s=>review.points.get(s.id)||[]),null,mapId,'');
+  const routeOwner=anchor?.playerId,own=tracking.visible.filter(c=>c.type==='selfLoc'&&c.speakerId===routeOwner);
+  tracking.segments=mapTracking(own,null,mapId,true).segments;
+  const stops=own.filter((c,i)=>i===0||c.loc!==own[i-1].loc);
+  const trail=stops.length>1?`<p class="review-trail"><b>${esc(playerById(routeOwner)?.seat)}号本轮自报路线</b> · ${stops.map(c=>esc(c.loc)+(tracking.roomFor(c)?'':'（待定位）')).join(' → ')}</p>`:'';
+  $('#reviewMapTitle').textContent=(MAPS.find(m=>m.id===mapId)?.name||'地图')+' · 第 '+round+' 轮';
+  $('#reviewBoard').innerHTML=renderFloorplan(tracking,{mapId,zoom:1,steps:shown});
+  $('#reviewNotes').innerHTML=(points.length?'':anchor?'这条发言没有报点，地图保留此前的位置。':'截至这条发言，本轮还没有报点。')+
+    shown.map((c,n)=>`<div>${n+1}. ${esc(reviewPoint(c))}${tracking.roomFor(c)?'':'（待定位）'}</div>`).join('')+trail;
+}
+function openMapReview(){
+  const list=$('#speechList'),bounds=list.getBoundingClientRect();
+  const first=$$('.speech[data-speech]',list).find(el=>el.getBoundingClientRect().bottom>Math.max(0,bounds.top));
+  const rows=state.speeches.slice(),points=new Map();
+  for(const c of analysis.claims)if(['selfLoc','sawAt'].includes(c.type)){
+    if(!points.has(c.speechId))points.set(c.speechId,[]);points.get(c.speechId).push(c);
+  }
+  review={rows,points,first:first?.dataset.speech};
+  $('#reviewList').innerHTML=rows.slice().reverse().map(s=>{const p=playerById(s.playerId);
+    return `<button class="review-item" data-review="${esc(s.id)}"><small>第 ${s.meeting} 轮 · ${p?esc(p.seat+'号 '+p.name):'待归属'} · ${fmtTime(s.ts)}</small>${esc(s.text)}</button>`;
+  }).join('')||'<p class="map-note">还没有发言。记录第一条后，就可以在这里对照地图。</p>';
+  $('#reviewDialog').showModal();
+  const initial=review.first||rows.at(-1)?.id;
+  if(initial){selectReviewSpeech(initial);$(`#reviewList [data-review="${initial}"]`).scrollIntoView({block:'nearest'});}
+  else{$('#reviewMapTitle').textContent='地图';$('#reviewBoard').innerHTML='';$('#reviewNotes').textContent='暂无报点';}
 }
 function showMapRoom(room) {
   const tracking=mapTracking(locationClaims());
@@ -3587,7 +3661,11 @@ function renderMap() {
   $('#mapPlayer').value=mapPlayer;
   $('#mapSource').value=mapSource;
   const all=locationClaims();
-  const tracking=mapTracking(all),claims=tracking.visible;
+  const tracking=mapTracking(all,mapCursor,map.id,true),claims=tracking.visible;
+  // 全员视图只画最近一条已有移动的玩家轨迹，其他人的定位仍保留。
+  const lastMove=tracking.segments.at(-1)?.claim;
+  const routePlayer=mapPlayer||lastMove?.speakerId;
+  if(!mapPlayer)tracking.segments=tracking.segments.filter(s=>s.claim.speakerId===routePlayer&&s.claim.meeting===lastMove?.meeting);
   $('#mapSummary').textContent=`${claims.length} / ${all.length} 条地点信息`;
   $('#mapBoard').innerHTML=renderFloorplan(tracking);
   $('#mapRoomDetails').innerHTML='';
@@ -3598,8 +3676,8 @@ function renderMap() {
   $('#mapReplayLabel').textContent=mapCursor===null?`跟随最新 · ${all.length} 条报点`:`回放 ${claims.length} / ${all.length} · 只显示截至此处的信息`;
   const unplaced=tracking.latest.filter(c=>!tracking.roomFor(c));
   $('#mapUnplaced').innerHTML=unplaced.length?'<h3>待定位 · 地点没有匹配房间</h3>'+unplaced.map(c=>`<button class="map-pin" data-goto="${c.speechId}">R${c.meeting} · ${esc(displayName(playerById(c.type==='selfLoc'?c.speakerId:c.targetId)))} · ${esc(c.loc)} · ${c.type==='selfLoc'?'自报':'目击'} ↗</button>`).join(''):'';
-  const own=claims.filter(c=>c.type==='selfLoc');
-  $('#mapRoute').textContent=mapPlayer && own.length ? `自报轨迹：${[...new Set(own.map(c=>c.meeting))].map(round=>`R${round} ${own.filter(c=>c.meeting===round).map(c=>c.loc).join(' → ')}`).join(' ｜ ')}`:'选择一名玩家可查看其自报位置轨迹。';
+  const own=claims.filter(c=>c.type==='selfLoc'&&c.speakerId===routePlayer&&(mapPlayer||c.meeting===lastMove?.meeting));
+  $('#mapRoute').textContent=own.length ? `${playerById(routePlayer)?.seat}号自报路线：${[...new Set(own.map(c=>c.meeting))].map(round=>`第${round}轮 ${own.filter(c=>c.meeting===round).filter((c,i,a)=>!i||c.loc!==a[i-1].loc).map(c=>c.loc+(tracking.roomFor(c)?'':'（待定位）')).join(' → ')}`).join(' ｜ ')}`:'说出两个地点即可连成自报路线，例如「我从餐厅去了厨房」。';
   const speechMap=new Map(state.speeches.map(s=>[s.id,s]));
   $('#mapTimeline').innerHTML=claims.slice().reverse().map(c=>{
     const sp=speechMap.get(c.speechId);
@@ -3923,7 +4001,8 @@ function buildBriefData() {
 function renderBrief() {
   const wrap = $('#briefContent');
   const data = buildBriefData();
-  const vote = analysis.vote || { playerId: null, label: '暂不投票', detail: '' };
+  const solved=finishedDemo();
+  const vote = solved?{playerId:null,label:'已结案',detail:`剧本结局：${solved.killer}号${DEMO_NAMES[solved.killer-1]}被投出。可在记录区回看关键原话。`}:analysis.vote || { playerId: null, label: '暂不投票', detail: '' };
   $('#briefMeta').textContent = `第 ${state.meeting} 轮 · ${!state.everStarted ? '未开始' : (state.meetingActive ? '进行中' : '已结束')}`;
 
   const voteName = vote.playerId ? displayName(playerById(vote.playerId)) : '';
@@ -3933,7 +4012,7 @@ function renderBrief() {
 
   wrap.innerHTML = `
     <div class="brief-vote ${voteClass}">
-      <div class="bv-label">投票建议</div>
+      <div class="bv-label">${solved?'演示结局':'投票建议'}</div>
       <div class="bv-main">
         <span class="bv-name">${vote.playerId ? `${vote.label} ${esc(voteName)}` : esc(vote.label)}</span>
         ${vote.playerId ? `<span class="bv-score">${voteScore} 分</span>` : ''}
@@ -3971,13 +4050,10 @@ function focusSpeech(speechId) {
 }
 
 // ==================== 演示模式 ====================
-const DEMO_PLAYERS = [
-  ['阿明', true], ['小七', true], ['老王', true], ['丸子', true],
-  ['阿凯', true], ['糖糖', false], ['小鹿', true], ['大熊', true]
-];
+const DEMO_NAMES = ['阿明','小七','老王','丸子','阿凯','糖糖','小鹿','大熊'];
 const DEMO_LINES = [
   { seat: 4, text: '我在医疗室。糖糖站在门边，一动不动。我走过去碰了她一下，她才倒下，紧接着就开会了。' },
-  { seat: 8, text: '我看到4号在医疗室。她说碰倒那下我看到了，再往前我没看见。要是剑士留下的站尸，糖糖挨刀的时候，丸子未必已经进门了。' },
+  { seat: 8, text: '我看到4号在医疗室。小鹿先出门，丸子进去碰到糖糖，她才倒。我没看见谁出刀；要是剑士留下的站尸，挨刀和倒下可不是同一刻。' },
   { seat: 1, text: '我是工程师。我在电力室，刚才确实钻了管道。出来就听到报警，医疗室里那一下我没看见。' },
   { seat: 7, text: '我看到1号钻管道，这段和他说的对得上。我只认这一个动作，认不出他的牌。' },
   { seat: 5, text: '报警时我在餐厅，我和2号在一起。我记得小七就在桌子边上，她能给我对个时间。' },
@@ -3988,58 +4064,158 @@ const DEMO_LINES = [
   { seat: 8, text: '我弃票。阿凯改的是报警地点，小七能对上的只是更早那段。下轮我想问的是：谁在丸子碰到糖糖之前，就见过糖糖站在门边？' }
 ];
 
+const DEMO_CASES=[
+  {map:'mothergoose',title:'飞船 · 医疗室报尸',hint:'谁看到了击杀，谁只看到了倒地？',out:[6],lines:DEMO_LINES},
+  {map:'mallard',title:'庄园 · 折返的口供',hint:'点「对照地图」，沿着小七的原话看她走了几段。',out:[],lines:[
+    {seat:1,text:'我拉铃了。先对一下小七的路线：我两次碰见她，中间有一阵没看到。'},
+    {seat:2,text:'我从餐厅经过走廊再到厨房。路上正好和阿明打了个照面。'},
+    {seat:1,text:'我看到2号在走廊。厨房里的事我看不到，我接着往餐厅走了。'},
+    {seat:4,text:'我看到2号在厨房。我在里面做任务，她进来过，但我没跟她走。'},
+    {seat:2,text:'我回到餐厅，正赶上阿明拉铃。厨房那段在前，餐厅那段在后。'},
+    {seat:1,text:'报警时看到2号在餐厅。对，这就是我第二次碰见她，不是她整轮都在餐厅。'},
+    {seat:7,text:'我在图书馆。你们能对上三个地点，但没人从头跟到尾；小七中间做了什么，这几句话没说。'},
+    {seat:8,text:'我弃票。地图上折回去很正常，不能把先后出现的两个地方当成同一时刻。'}
+  ]},
+  {map:'sands',title:'古沙 · 谁报了侦探',hint:'分清亲口报牌、验刀结果和别人的转述。',out:[],lines:[
+    {seat:2,text:'我是侦探。我在市场，我验了4号没刀。只报我的结果，不替丸子担保一整轮。'},
+    {seat:5,text:'我是侦探。我从花园到了金字塔入口。小七也报侦探？大家先留两份原话。'},
+    {seat:4,text:'我在市场。小七确实跟我打过照面，我看不见她有没有按技能。'},
+    {seat:7,text:'5号说他是侦探，这句我听到了。他有没有验到人，我没听他说，别帮他补结果。'},
+    {seat:5,text:'我不是侦探。我是工程师。刚才我故意跟了一张侦探牌，想看小七会怎么接。'},
+    {seat:1,text:'阿凯，前面那句是你自己报的，后来你也亲口否认了。试探是你给的解释，这两条先别撤。'},
+    {seat:3,text:'我看到5号在金字塔入口。位置这条我能对上，和他拿的哪张牌是两回事。'},
+    {seat:8,text:'这轮出5号。我看重的是他自己换了说法，不是场上有两个人报侦探，也不是因为丸子没刀。'}
+  ]},
+  {map:'carnival',title:'嘉年华 · 两轮之间的声音',hint:'分两轮读：梦中看到的人、会议音效，都不能直接认出玩家。',out:[],lines:[
+    {seat:4,text:'我拉铃了。刚才在南侧游乐场，有人把我和大熊认反了，先对个点。'},
+    {seat:8,text:'我从赌场到了售货亭。拉铃之前我没到南侧游乐场。'},
+    {seat:7,text:'我看到8号在售货亭。我只记了铃响前这一眼。'},
+    {seat:2,text:'我弃票。售货亭这一眼对得上，没人能凭它说大熊整轮没去过别处。'},
+    {seat:1,round:2,text:'又开会了。上轮投票快结束时我听见喜鹊猜对的声音；谁猜的，我听不出来。'},
+    {seat:3,text:'我是清醒梦者。上轮开会时，梦里我在保安室，看见有人经过，认不出是谁。'},
+    {seat:8,text:'这轮我在北侧游乐场。售货亭是上一轮说的，中间这段我还没报。'},
+    {seat:5,text:'我看到8号在北侧游乐场。我说的是这轮，不是老王梦里看到的人。'},
+    {seat:4,text:'上轮的音效大家都能听见。把听见声音的人当喜鹊，再拿梦里的影子给他对号，这两步都没有证据。'},
+    {seat:2,text:'我弃票。先留住上轮和这轮各自的报点，下次谁有当面目击再接着对。'}
+  ]}
+];
+const DEMO_ENDINGS={
+  mothergoose:{killer:7,role:'剑士',solution:'第一轮，大熊看见小鹿离开医疗室，但没看见她出刀。第二轮，小七看到了冲刺，阿明从另一侧认出了小鹿。小鹿最后承认两次击杀；丸子碰倒站尸和阿凯报错时间，都不能证明他们动过刀。',lines:[
+    {round:2,out:3,seat:2,text:'这轮我报的尸，老王在引擎室。我看到7号冲过3号，老王留在原地没动。我过去一碰，他才倒。',clue:'第二轮：冲刺在先'},
+    {seat:1,text:'我在引擎室另一头。老王刚从我面前走过去，小鹿从他背后冲过来，停在我这边。我能认出停下的人是小鹿。',clue:'另一侧的目击'},
+    {seat:4,text:'上轮我只能证明自己碰了糖糖。小鹿，你第一轮报了工程师钻管道，却没说自己后来去了哪儿。'},
+    {seat:8,text:'上轮我从另一头赶过来时，看见小鹿从医疗室出去，之后丸子才进去。我没看见小鹿动手，所以当时不敢投；这轮小七看见的是冲刺。'},
+    {seat:7,text:'我认了，我是剑士。第一轮我在医疗室冲过糖糖，没等她倒就走了；第二轮老王也是我冲的。报工程师是想让你们聊管道。',clue:'小鹿承认两次击杀'},
+    {seat:2,text:'这轮出7号。阿凯报错地点的原话留着，但我投的是我看见冲过老王的那个人。'}
+  ]},
+  mallard:{killer:3,role:'鸭子',solution:'丸子看到了出刀的人；阿凯从门厅一侧看到了老王离开。老王随后承认击杀。小七第一轮的折返只解释了她自己的路线，与第二轮书房的击杀无关。',lines:[
+    {round:2,out:6,seat:4,text:'我报尸。糖糖倒在书房，我看到3号面刀6号。那一刀之前糖糖还在往门口走，我跟老王面对面。',clue:'丸子看到出刀'},
+    {seat:3,text:'报警时我在图书馆。我没进书房。丸子，你是不是只看到了一个从门里出来的人？'},
+    {seat:5,text:'我在门厅。铃响前我看到3号从书房出来。我只看到了背影转过来那一眼，没看到里面怎么动的手。',clue:'阿凯看到离开'},
+    {seat:4,text:'不是看背影。我在糖糖旁边，老王迎面过来，她倒下后他才往外走。阿凯说的是那之后，不是同一眼。'},
+    {seat:3,text:'是我。我刀了6号，出门才看见阿凯。图书馆是我进书房之前去的，我拿前一站冒充了报警时的位置。',clue:'老王承认调换时间'},
+    {seat:1,text:'这轮出3号。小七上轮走回餐厅跟这次没关系；书房里面和门外的两段，倒是能前后接上。'}
+  ]},
+  sands:{killer:4,role:'鸭子',solution:'第一轮侦探验的是丸子当时有没有用过刀，不能替她担保下一轮。第二轮两人分别认出了行凶者和离开的方向，丸子也承认击杀。阿凯冒报职业确实可疑，但不是这起命案的证据。',lines:[
+    {round:2,out:6,seat:8,text:'上轮我喊出阿凯，最后没投出去。这轮糖糖倒在市场，我看到4号面刀6号。小七，上轮你验丸子是什么时候？',clue:'大熊目击市场击杀'},
+    {seat:2,text:'上轮在市场遇见她时验的。那会儿她没用过刀，不代表这轮不能动手。两次会议别混在一起。',clue:'小七核对查验时间'},
+    {seat:7,text:'我在街道。糖糖和丸子先后往市场走，接着丸子一个人回来。我只知道她回来的方向。'},
+    {seat:5,text:'我上轮假跳侦探，大家怀疑我有道理。但大熊说亲眼看到动刀的是丸子，先听她怎么解释。'},
+    {seat:4,text:'我刀了6号。上轮我一刀都没动，听到小七报我没刀，我就想借那句话保到这轮。',clue:'丸子解释两轮差别'},
+    {seat:8,text:'这轮出4号。我改票是因为这轮亲眼看到了，不是因为侦探的结果变了。'}
+  ]},
+  carnival:{killer:1,role:'鸭子',solution:'破案靠的是第三轮白天的目击：小七看清阿明出刀，大熊看到他从帐篷离开，阿明承认击杀。先前的梦境和全场音效都没有指认出任何人。',lines:[
+    {round:3,out:6,seat:2,text:'我在马戏团帐篷。我看到1号面刀6号，糖糖倒下时阿明就在我对面。这次是走进去亲眼看见的。',clue:'小七当面目击'},
+    {seat:8,text:'我在南侧游乐场。我看到1号从马戏团帐篷出来。我没进帐篷，只能给小七补上出来这段。',clue:'大熊补上出口'},
+    {seat:3,text:'梦里那个人我还是认不出。别把我的梦算第三个目击；这次能认人的是在帐篷里的小七。'},
+    {seat:1,text:'我刀了6号。原本以为小七在我后面没看见，出了帐篷又迎面碰上大熊。喜鹊的声音是真的，但跟这刀没关系。',clue:'阿明承认击杀'},
+    {seat:4,text:'这轮出1号。前两轮听声音找人走错方向了；现在说得清谁看到了出刀、谁只看到了离开。'}
+  ]}
+};
+for(const scene of DEMO_CASES){
+  const ending=DEMO_ENDINGS[scene.map];scene.openingLength=scene.lines.length;
+  Object.assign(scene,ending,{lines:[...scene.lines,...ending.lines]});
+}
+function finishedDemo(){
+  if(demoRun||state.meetingActive||!state.speeches.length||!state.players.every(p=>p.id.startsWith('demo_')))return null;
+  const s=DEMO_CASES.find(d=>d.map===state.settings.mapId);
+  return s&&state.speeches.length===s.lines.length&&!playerBySeat(s.killer)?.alive&&
+    s.lines.every((l,i)=>state.speeches[i].source==='demo'&&state.speeches[i].playerId==='demo_'+l.seat&&state.speeches[i].text===l.text)?s:null;
+}
+let demoRotation=[],lastDemoMap='',demoGeneration=0,activeDemo=null;
+// 每组播完一个循环才重新抽选；同一标签页刷新也延续顺序。
+function nextDemo(){
+  if(!lastDemoMap)try{
+    const saved=JSON.parse(sessionStorage.getItem('ggd_demo_rotation')||'null');
+    if(saved&&DEMO_CASES.some(c=>c.map===saved.last)&&Array.isArray(saved.left)){
+      lastDemoMap=saved.last;demoRotation=[...new Set(saved.left)].filter(m=>m!==lastDemoMap&&DEMO_CASES.some(c=>c.map===m));
+    }
+  }catch{}
+  if(!demoRotation.length)demoRotation=DEMO_CASES.map(c=>c.map);
+  const options=demoRotation.filter(m=>m!==lastDemoMap);
+  const map=options[Math.floor(Math.random()*options.length)]||demoRotation[0];
+  demoRotation=demoRotation.filter(m=>m!==map);lastDemoMap=map;
+  try{sessionStorage.setItem('ggd_demo_rotation',JSON.stringify({last:map,left:demoRotation}));}catch{}
+  return DEMO_CASES.find(c=>c.map===map);
+}
 function clearDemoTimers() {
+  demoGeneration++;
   demoTimers.forEach(t => clearTimeout(t));
   demoTimers = [];
 }
 
-function setupDemo() {
+function setupDemo(scene=DEMO_CASES[0]) {
   state.turnOrder=[];$('#turnInput').value='';
-  mapCursor=null;mapRound='current';mapPlayer='';
-  state.players = DEMO_PLAYERS.map(([name, alive], i) => ({
+  mapCursor=null;mapRound='current';mapPlayer='';mapSource='all';mapZoom=1;
+  state.players = DEMO_NAMES.map((name, i) => ({
     id: 'demo_' + (i + 1),
     seat: i + 1,
     name,
-    alive,
+    alive:!scene.out.includes(i+1),
     color: COLORS[i % COLORS.length]
   }));
   state.speeches = [];
   state.roleNotes = [];
-  state.settings.mapId = 'mothergoose';
+  state.settings.mapId = scene.map;
   state.meeting = 1;
   state.meetingActive = true;
   state.everStarted = true;
   state.startedAt = Date.now();
   state.activeSpeakerId = state.players[0].id;
-  state.settings.autoAdvance = true;
   focusPlayerId = null;
   interimText = '';
 }
 
-function startDemo() {
-  if (demoRun) { stopDemo(); return; }
-  if (state.speeches.length && !confirm('演示会重置当前对局（不会保存），继续？')) return;
+function startDemo(scene) {
+  const sample=state.players.length>0&&state.players.every(p=>p.id.startsWith('demo_'));
+  const hasRecords=(!sample&&state.players.some(p=>p.name.trim()))||state.roleNotes.length||state.speeches.some(s=>!sample||s.source!=='demo');
+  if (hasRecords && !confirm('演示会替换当前名单、发言和职业笔记，继续？')) return;
   stopMic(true);
   clearDemoTimers();
-  setupDemo();
+  activeDemo=scene||nextDemo();setupDemo(activeDemo);
+  const {title,hint,lines}=activeDemo,generation=demoGeneration;
   demoRun = true;
   save();
   renderAll();
-  toast('鹅妈妈飞船 · 医疗室报尸：留意谁看到了击杀，谁只看到了倒地。', 'info');
+  toast(title+'：'+hint, 'info');
 
-  DEMO_LINES.forEach((line, i) => {
+  lines.forEach((line, i) => {
     demoTimers.push(setTimeout(() => {
-      if (!demoRun) return;
+      if (!demoRun||generation!==demoGeneration) return;
+      if(line.round&&line.round!==state.meeting){state.meeting=line.round;state.startedAt=Date.now();state.turnOrder=[];}
+      if(line.out)playerBySeat(line.out).alive=false;
       const p = playerBySeat(line.seat);
       if (p) state.activeSpeakerId = p.id;
       commitSpeech(line.text, 'demo', p ? p.id : null);
-      if (i === DEMO_LINES.length - 1) {
+      if (i === lines.length - 1) {
         demoTimers.push(setTimeout(() => {
-          if (!demoRun) return;
+          if (!demoRun||generation!==demoGeneration) return;
           demoRun = false;
+          playerBySeat(activeDemo.killer).alive=false;
+          state.meetingActive=false;state.startedAt=null;state.activeSpeakerId=null;
           save();
-          renderRecorder();
-          toast('演示完成：右侧嫌疑榜与速报已生成', 'success', 3200);
+          renderAll();
+          toast('演示已结案，可点「剧本揭晓」下的原话回看证据。', 'success', 3200);
         }, 700));
       }
     }, 1050 * (i + 1)));
@@ -4800,6 +4976,16 @@ function bindEvents() {
   $('#ocrPreview').addEventListener('change',e=>{if(e.target.closest('input[data-ocr]'))refreshOcrRoster();});
   $('#audioSource').addEventListener('change',e=>{stopMic(true);state.settings.audioSource=e.target.value;save();renderRecorder();});
   const audioDialog=$('#audioDialog');
+  const reviewDialog=$('#reviewDialog');
+  $('#reviewBtn').addEventListener('click',openMapReview);
+  $('#closeReview').addEventListener('click',()=>reviewDialog.close());
+  $('#reviewList').addEventListener('click',e=>{const b=e.target.closest('[data-review]');if(b)selectReviewSpeech(b.dataset.review);});
+  reviewDialog.addEventListener('close',()=>{
+    if(review?.selected&&review.selected!==review.first){
+      $(`#speechList [data-speech="${review.selected}"]`)?.scrollIntoView({block:'nearest'});
+    }
+    review=null;$('#reviewList').innerHTML='';$('#reviewBoard').innerHTML='';
+  });
   $('#audioSettingsBtn').addEventListener('click',()=>audioDialog.showModal());
   $('#closeAudioSettings').addEventListener('click',()=>audioDialog.close());
   audioDialog.addEventListener('click',e=>{
@@ -4874,7 +5060,8 @@ function bindEvents() {
   $('#startMeetingBtn').addEventListener('click', startMeeting);
   $('#endMeetingBtn').addEventListener('click', endMeeting);
   $('#micBtn').addEventListener('click', toggleMic);
-  $('#demoBtn').addEventListener('click', startDemo);
+  $('#demoBtn').addEventListener('click', ()=>startDemo());
+  $('#demoVerdict').addEventListener('click',e=>{const b=e.target.closest('[data-demo-quote]');if(b)focusSpeech(b.dataset.demoQuote);});
   $('#newGameBtn').addEventListener('click', newGame);
   $('#historyBtn').addEventListener('click', openHistoryModal);
   $('#copyBtn').addEventListener('click', () => copyText(lastBriefText));
@@ -5024,7 +5211,7 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if(audioDialog.open)return;
+    if(audioDialog.open||reviewDialog.open)return;
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || e.target.isContentEditable;
     if (e.key === 'Escape') {

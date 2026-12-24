@@ -14,7 +14,7 @@ const inject=`window.TEST={
  reset(){stopMic(true);state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
- get history(){return history},get listening(){return wantListen},setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
+ get history(){return history},get listening(){return wantListen},DEMO_CASES,nextDemo,setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
  saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,openRosterModal,applyRosterNames,parseRosterText,setPlayerCount,
  readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
@@ -402,10 +402,16 @@ test('转写停顿只切一次；关闭设置清理定时',()=>{
   t.recog.onresult({resultIndex:0,results:[Object.assign([{transcript:'我是工程师'}],{isFinal:true})]});
   const job=[...timers.values()].find(x=>x.ms===4000);assert(job);job.fn();job.fn();assert.equal(t.state.activeSpeakerId,t.state.players[1].id);t.stopMic();
 });
-test('飞船演示：分清碰倒与击杀、管道与身份，优先核对报警时间但不定票',()=>{
-  t.startDemo();
+function playDemo(map,full=false){
+  const scene=t.DEMO_CASES.find(c=>c.map===map);assert(scene);t.startDemo(scene);
   const jobs=[...timers.values()].filter(x=>x.ms>=1050 && x.ms%1050===0).sort((a,b)=>a.ms-b.ms);
-  for(const job of jobs)job.fn();
+  for(const job of jobs.slice(0,full?scene.lines.length:scene.openingLength))job.fn();
+  assert.equal(t.state.speeches.length,full?scene.lines.length:scene.openingLength);
+  assert(t.state.speeches.every(s=>s.mapId===map));
+  assert(elements.get('#demoVerdict').hidden);
+}
+test('飞船演示：分清碰倒与击杀、管道与身份，优先核对报警时间但不定票',()=>{
+  playDemo('mothergoose');
   const {evidence,claims,scores,vote}=t.analysis;
   assert.equal(t.state.speeches.length,10);assert(t.state.speeches.every(s=>s.mapId==='mothergoose'&&s.meeting===1&&s.playerId!=='demo_6'));
   for(const type of ['担保被否认','目击冲突'])assert(evidence.some(e=>e.type===type&&e.playerIds.includes('demo_5')&&e.quotes.length>=2),type);
@@ -413,6 +419,50 @@ test('飞船演示：分清碰倒与击杀、管道与身份，优先核对报�
   assert(!claims.some(c=>c.type==='kill'));assert.equal(scores.get('demo_4'),0);assert.equal(scores.get('demo_1'),0);
   assert.equal(t.analysis.ranked[0].p.id,'demo_5');assert.equal(vote.playerId,null);
   t.stopDemo();
+});
+test('庄园：离开后返回是折返，目击者不被连进自报路线',()=>{
+  playDemo('mallard');t.setPlayer('demo_2');
+  const route=t.mapTracking(t.locationClaims()).segments;
+  assert.equal(route.map(s=>s.from.name+'→'+s.to.name).join(','),'餐厅→走廊,走廊→厨房,厨房→餐厅');
+  assert(!t.analysis.evidence.some(e=>['位置矛盾','目击冲突'].includes(e.type)));
+  assert([...t.analysis.scores.values()].every(n=>n===0));t.stopDemo();
+});
+test('古沙：同报侦探不定真伪，改口有独立原话，验刀不等于阵营',()=>{
+  playDemo('sands');const {claims,evidence,vote}=t.analysis;
+  assert(evidence.some(e=>e.type==='身份撞车'));assert(evidence.some(e=>e.type==='身份改口'&&e.playerIds.includes('demo_5')&&e.quotes.length>=2));
+  assert(claims.some(c=>c.type==='check'&&c.targetId==='demo_4'&&c.outcome==='无刀'));
+  assert(!claims.some(c=>c.type==='role'&&c.speakerId==='demo_7'));
+  assert.equal(vote.playerId,'demo_5');t.stopDemo();
+});
+test('嘉年华：分轮保留位置，音效和梦境均不能指认具体玩家',()=>{
+  playDemo('carnival');assert.equal(t.state.meeting,2);
+  assert(t.state.speeches.some(s=>s.meeting===1));assert(t.state.speeches.some(s=>s.meeting===2));
+  assert(!t.locationClaims().some(c=>c.loc==='保安室'));
+  t.setPlayer('demo_8');t.setRound('all');assert.equal(t.mapTracking(t.locationClaims()).segments.length,1);
+  assert(!t.analysis.claims.some(c=>c.type==='role'&&c.role==='喜鹊'));
+  for(const rule of ['magpie','dream'])assert(t.analysis.evidence.some(e=>e.id.endsWith(':'+rule)),rule);
+  assert.equal(t.analysis.vote.playerId,null);t.stopDemo();
+});
+test('每轮随机抽完所有剧本，跨循环不连续重复',()=>{
+  let last;for(let i=0;i<6;i++){const maps=[];for(let n=0;n<t.DEMO_CASES.length;n++){
+    const {map}=t.nextDemo();assert.notEqual(map,last);maps.push(map);last=map;
+  }assert.equal(new Set(maps).size,t.DEMO_CASES.length);}
+});
+test('四案完整收尾：证人先发言、死者不再发言、投出真凶并可追溯原话',()=>{
+  for(const scene of t.DEMO_CASES){
+    playDemo(scene.map,true);
+    const dead=new Set(scene.out);
+    for(const l of scene.lines){if(l.out)dead.add(l.out);assert(!dead.has(l.seat));}
+    assert(!dead.has(scene.killer));assert(dead.size>0);
+    const key=scene.lines.slice(scene.openingLength).filter(l=>l.clue);
+    assert(key.some(l=>l.seat===scene.killer));assert(key.some(l=>l.seat!==scene.killer));
+    const last=[...timers.values()].filter(x=>x.ms===700).at(-1);assert(last);last.fn();
+    assert(!t.state.meetingActive);assert(!t.state.players[scene.killer-1].alive);
+    const box=elements.get('#demoVerdict');assert(!box.hidden,scene.title);
+    for(const [i,l] of scene.lines.entries())if(l.clue)assert(box.innerHTML.includes(t.state.speeches[i].id));
+    assert(elements.get('#briefContent').innerHTML.includes('已结案'));
+    t.loadState();t.renderAll();assert(!box.hidden);t.newGame();assert(box.hidden);
+  }
 });
 test('演示后新局可正常归档，记录包含地图与职业笔记',()=>{
   t.setupDemo();t.newGame();assert(!t.state.players.some(p=>p.id.startsWith('demo_')));
@@ -482,6 +532,13 @@ test('地图截图房间英文名归一后可定位',()=>{
   say(1,'我在Library');say(2,'我在Sun Room');
   const tr=t.mapTracking(t.locationClaims());assert.equal(tr.latest.length,2);
   assert.equal(tr.roomFor(tr.latest[0]).name,'图书馆');assert.equal(tr.roomFor(tr.latest[1]).name,'阳光房');
+});
+test('连贯口述按顺序保留中途点和折返，全员地图自动显示最近自报路线',()=>{
+  say(1,'我从餐厅经过走廊再到厨房最后回到餐厅');
+  say(2,'我看到1号在庭院');say(3,'如果我从餐厅到厨房，我会经过走廊');
+  assert.equal(t.locationClaims().filter(c=>c.type==='selfLoc').map(c=>c.loc).join(','),'餐厅,走廊,厨房,餐厅');
+  assert(elements.get('#mapRoute').textContent.includes('1号自报路线：第1轮 餐厅 → 走廊 → 厨房 → 餐厅'));
+  assert.equal((elements.get('#mapBoard').innerHTML.match(/class="floor-route"/g)||[]).length,3);
 });
 test('SVG轨迹支持折返，跨轮不连线',()=>{
   t.setPlayer(t.state.players[0].id);say(1,'我从餐厅到了厨房，最后回到餐厅');t.endMeeting();say(1,'我在图书馆');t.setRound('all');
