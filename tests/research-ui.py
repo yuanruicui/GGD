@@ -18,6 +18,26 @@ async def main():
                 if width < 768:
                     await page.locator(f'#mobileTabs [data-tab="{name}"]').click()
 
+            await page.locator('#poolEdit').click()
+            pool=page.locator('#poolInput')
+            choices=page.locator('#poolSuggestions button')
+            await pool.fill('jnd')
+            assert await choices.all_text_contents()==['加拿大鹅']
+            await pool.press('Enter')
+            assert await pool.input_value()=='加拿大鹅'
+            await pool.fill('侦探、加×2、鹈鹕')
+            await pool.evaluate("(e)=>{e.setSelectionRange(4,4);e.click()}")
+            assert await choices.all_text_contents()==['加拿大鹅']
+            await choices.click()
+            assert await pool.input_value()=='侦探、加拿大鹅×2、鹈鹕'
+            await pool.fill('鸭')
+            labels=await choices.all_text_contents()
+            assert len(labels)>1 and all('鸭' in x for x in labels)
+            await pool.fill('加拿大鹅、GCS×2')
+            assert {'工程师','观察手'}<=set(await choices.all_text_contents())
+            await choices.filter(has_text='工程师').click()
+            await page.locator('#poolSave').click()
+            assert await page.evaluate('GGD.state.settings.publicRoles')==['加拿大鹅','工程师','工程师']
             await tab('players')
             await page.locator('[data-role-player]').first.click()
             assert await page.locator('#rolePreset option').count() == 84

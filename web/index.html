@@ -155,6 +155,10 @@ input,select,textarea{outline:none}
 .panel-head .spacer{margin-left:auto}
 .panel-body{padding:14px}
 .pool-board{padding:10px 12px}.pool-board section+section{margin-top:10px}
+.pool-top{margin-bottom:12px}.pool-top .panel-head{flex-wrap:wrap;gap:8px}.pool-top .panel-head .panel-sub{white-space:normal}
+.pool-top .pool-board:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;max-height:38vh;overflow:auto}
+.pool-top .pool-board section+section{margin-top:0}
+.pool-top [hidden]{display:none}
 .pool-faction{display:inline-block;border-radius:5px;padding:2px 7px;font-size:.75rem}.pool-faction.goose{background:#60e7b4;color:#073326}.pool-faction.duck{background:#ff8794;color:#430c17}.pool-faction.neutral{background:#ffd75e;color:#3b2900}.pool-faction.other{background:#c9c5e2;color:#302945}
 .pool-row{border-bottom:1px solid var(--line);padding:5px 0;overflow-wrap:anywhere}.pool-row small{color:var(--muted)}.pool-claim{color:var(--accent);font-size:.8rem;text-decoration:underline}
 
@@ -531,7 +535,7 @@ input,select,textarea{outline:none}
 .field textarea{min-height:150px;resize:vertical;line-height:1.65;font-family:var(--mono);font-size:12px}
 .field textarea:focus,.field input:focus,.field select:focus{border-color:rgba(94,234,212,.45)}
 .field .tip{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.5}
-#roleSearchResults{display:flex;flex-wrap:wrap;gap:6px;max-height:12rem;overflow:auto}
+#roleSearchResults,#poolSuggestions{display:flex;flex-wrap:wrap;gap:6px;max-height:12rem;overflow:auto}
 #roleSearchResults:not(:empty),#roleBrowse{margin-top:6px}
 #roleSearchResults .btn{white-space:normal;overflow-wrap:anywhere}
 .field-row{display:flex;gap:10px}
@@ -888,6 +892,12 @@ summary{cursor:pointer}
 </header>
 
 <div class="app">
+  <section class="panel pool-top" aria-label="开局配置">
+    <div class="panel-head"><span class="panel-title">本局公开职业</span><span class="panel-sub" id="poolSummary">未配置</span><span class="spacer"></span>
+      <button class="btn sm ghost" id="poolToggle" aria-controls="poolBoard" aria-expanded="false" hidden>查看认领</button>
+      <button class="btn sm" id="poolEdit">配置名额</button></div>
+    <div id="poolBoard" class="pool-board" hidden></div>
+  </section>
   <div class="layout">
     <!-- 左：玩家 -->
     <aside class="col col-players">
@@ -915,9 +925,7 @@ summary{cursor:pointer}
         <div class="roster-note">拖动号码调整本轮发言顺序，编号和历史不变。点格子切换发言人；圆点切换存活。手机在「玩家」页拖动。</div>
         <div class="roster-note" id="orderStatus" role="status"></div>
       </div>
-      <div class="panel"><div class="panel-head"><span class="panel-title">本局公开职业</span><span class="spacer"></span><button class="btn sm" id="poolEdit">配置名额</button></div>
-        <div id="poolBoard" class="pool-board"></div>
-        <div class="panel-head"><span class="panel-title">职业声明档案</span><span class="panel-sub">自报 ≠ 已证实</span></div><div id="roleBoard" class="role-board"></div></div>
+      <div class="panel"><div class="panel-head"><span class="panel-title">职业声明档案</span><span class="panel-sub">自报 ≠ 已证实</span></div><div id="roleBoard" class="role-board"></div></div>
     </aside>
 
     <!-- 中：记录 -->
@@ -1368,7 +1376,9 @@ summary{cursor:pointer}
 <div class="modal" id="poolModal" role="dialog" aria-modal="true" aria-labelledby="poolTitle"><div class="modal-box">
   <div class="modal-head"><h3 id="poolTitle">配置本局公开职业</h3><button class="btn sm modal-close" data-close="poolModal">关闭</button></div>
   <div class="modal-body field"><label for="poolInput">粘贴房主公开的职业，用逗号、顿号或换行隔开</label>
-    <textarea id="poolInput" maxlength="1500" placeholder="侦探、工程师×2、静音鸭、鹈鹕"></textarea>
+    <textarea id="poolInput" maxlength="1500" aria-describedby="poolSearchHelp" aria-controls="poolSuggestions" placeholder="例如：侦探、jnd、工程师×2"></textarea>
+    <div class="tip" id="poolSearchHelp">输入汉字或拼音首字母找职业，例如「加」或 jnd。点候选填入；只有一个候选时也可按回车。</div>
+    <div id="poolSuggestions" aria-label="匹配的职业"></div>
     <div class="tip">不写数量算 1 席；只填已公开的职业。留空保存即可清除。</div><div id="poolPreview" class="pool-board" aria-live="polite"></div></div>
   <div class="modal-foot"><button class="btn" data-close="poolModal">取消</button><button class="btn primary" id="poolSave">保存本局配置</button></div>
 </div></div>
@@ -3636,7 +3646,12 @@ function poolMarkup(pool,claims,players,links=false){
   return rows.map((g,i)=>g.length?`<section><b class="pool-faction ${groups[i][1]}">${groups[i][0]}</b>${g.join('')}</section>`:'').join('');
 }
 function renderRoles() {
-  $('#poolBoard').innerHTML=poolMarkup(state.settings.publicRoles,analysis.claims,state.players,true);
+  const pool=state.settings.publicRoles,board=$('#poolBoard'),toggle=$('#poolToggle');
+  const claimed=[...currentRoleClaims(analysis.claims,pool).values()].filter(c=>pool.includes(c.role)).length;
+  $('#poolSummary').textContent=pool.length?`公开 ${pool.length} 席 · ${claimed} 人自报`:'未配置';
+  toggle.hidden=!pool.length;if(!pool.length)board.hidden=true;
+  toggle.setAttribute?.('aria-expanded',String(!board.hidden));toggle.textContent=board.hidden?'查看认领':'收起认领';
+  board.innerHTML=poolMarkup(pool,analysis.claims,state.players,true);
   $('#roleBoard').innerHTML=state.players.map(p=>{
     const claims=analysis.claims.filter(c=>c.speakerId===p.id && ['role','roleDeny'].includes(c.type));
     const notes=state.roleNotes.filter(n=>n.playerId===p.id);
@@ -5361,12 +5376,44 @@ function bindEvents() {
       $('#poolSave').disabled=false;return roles;
     }catch(e){$('#poolPreview').textContent=e.message;$('#poolSave').disabled=true;return null;}
   };
+  const poolInput=$('#poolInput'),suggestions=$('#poolSuggestions');
+  function poolToken(){
+    const text=poolInput.value,caret=poolInput.selectionStart,sep=/[,，、;；\n/]/;
+    let a=caret,b=caret;while(a>0&&!sep.test(text[a-1]))a--;while(b<text.length&&!sep.test(text[b]))b++;
+    if(poolInput.selectionEnd>b)return null;
+    const raw=text.slice(a,b),trim=raw.trim(),name=trim.replace(/\s*[×*xX]\s*\d+$/u,'').trimEnd();
+    const start=a+raw.indexOf(trim);
+    return name?{name,start,end:start+name.length}:null;
+  }
+  function suggestPool(){
+    const token=poolToken(),names=token?searchRoles(token.name):[];
+    suggestions.innerHTML=names.filter(n=>n!==token.name||names.length>1).map(n=>`<button type="button" class="btn sm" data-pool-role="${esc(n)}">${esc(n)}</button>`).join('');
+  }
+  function pickPoolRole(role){
+    const t=poolToken();if(!t)return;
+    poolInput.setRangeText(role,t.start,t.end,'end');suggestions.replaceChildren();
+    poolInput.focus();previewPool();
+  }
+  suggestions.addEventListener('click',e=>{const b=e.target.closest('[data-pool-role]');if(b)pickPoolRole(b.dataset.poolRole);});
+  poolInput.addEventListener('click',suggestPool);
+  poolInput.addEventListener('keyup',e=>{if(['ArrowLeft','ArrowRight','Home','End','ArrowUp','ArrowDown'].includes(e.key))suggestPool();});
+  poolInput.addEventListener('keydown',e=>{
+    if(e.isComposing||e.keyCode===229)return;
+    if(e.key==='Enter'&&!e.shiftKey&&suggestions.childElementCount===1){
+      e.preventDefault();pickPoolRole(suggestions.firstElementChild.dataset.poolRole);
+    }else if(e.key==='ArrowDown'&&suggestions.firstElementChild&&!poolInput.value.includes('\n')){
+      e.preventDefault();suggestions.firstElementChild.focus();
+    }
+  });
   $('#poolEdit').addEventListener('click',()=>{
     const pool=state.settings.publicRoles;
     $('#poolInput').value=[...new Set(pool)].map(r=>{const n=pool.filter(x=>x===r).length;return n===1?r:r+'×'+n;}).join('、');
-    previewPool();openModal('poolModal');$('#poolInput').focus();
+    suggestions.replaceChildren();previewPool();openModal('poolModal');poolInput.focus();
   });
-  $('#poolInput').addEventListener('input',previewPool);
+  poolInput.addEventListener('input',()=>{suggestPool();previewPool();});
+  $('#poolToggle').addEventListener('click',()=>{
+    const board=$('#poolBoard');board.hidden=!board.hidden;renderRoles();
+  });
   $('#poolSave').addEventListener('click',()=>{const roles=previewPool();if(!roles)return;
     state.settings.publicRoles=roles;save();renderAll();closeModal('poolModal');$('#poolEdit').focus();
   });
