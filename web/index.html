@@ -3976,16 +3976,16 @@ const DEMO_PLAYERS = [
   ['阿凯', true], ['糖糖', false], ['小鹿', true], ['大熊', true]
 ];
 const DEMO_LINES = [
-  { seat: 1, text: '我是工程师，我在餐厅做任务。' },
-  { seat: 8, text: '我在厨房，我看到5号阿凯从管道里出来了。' },
-  { seat: 5, text: '我是加拿大鹅，我和小七在厨房在一起。' },
-  { seat: 7, text: '我在庭院，我看到5号在厨房。' },
-  { seat: 2, text: '我是警长，我整轮都在厨房，我没和阿凯在一起。' },
-  { seat: 3, text: '我是警长，我刀了6号。' },
-  { seat: 4, text: '我在门厅做任务，我看到1号钻管道。' },
-  { seat: 8, text: '报警时看到2号在餐厅。' },
-  { seat: 1, text: '我刚说错了，我是侦探，我从餐厅到了厨房，最后回到餐厅。' },
-  { seat: 7, text: '我怀疑1号，他的身份说法改了。' }
+  { seat: 4, text: '我在医疗室。糖糖站在门边，一动不动。我走过去碰了她一下，她才倒下，紧接着就开会了。' },
+  { seat: 8, text: '我看到4号在医疗室。她说碰倒那下我看到了，再往前我没看见。要是剑士留下的站尸，糖糖挨刀的时候，丸子未必已经进门了。' },
+  { seat: 1, text: '我是工程师。我在电力室，刚才确实钻了管道。出来就听到报警，医疗室里那一下我没看见。' },
+  { seat: 7, text: '我看到1号钻管道，这段和他说的对得上。我只认这一个动作，认不出他的牌。' },
+  { seat: 5, text: '报警时我在餐厅，我和2号在一起。我记得小七就在桌子边上，她能给我对个时间。' },
+  { seat: 2, text: '餐厅碰过面，这个没错。可你说的是报警那一下？报警时我在通讯室，我没和5号在一起。' },
+  { seat: 3, text: '报警时看到5号在医疗室。我看见的是阿凯进门，没看见他出刀。阿凯，你说餐厅那段是在铃响前多久？' },
+  { seat: 5, text: '我把两段记一块儿了。先在餐厅碰到小七，后来我去了医疗室。铃响时我已经到门口了。前面那句餐厅，是我报错了。' },
+  { seat: 4, text: '我进门时只盯着糖糖，身后有没有人我说不准。老王看见阿凯进门，和我碰倒糖糖，这两件事都没告诉我们是谁动的刀。' },
+  { seat: 8, text: '我弃票。阿凯改的是报警地点，小七能对上的只是更早那段。下轮我想问的是：谁在丸子碰到糖糖之前，就见过糖糖站在门边？' }
 ];
 
 function clearDemoTimers() {
@@ -4005,8 +4005,8 @@ function setupDemo() {
   }));
   state.speeches = [];
   state.roleNotes = [];
-  state.settings.mapId = 'mallard';
-  state.meeting = 2;
+  state.settings.mapId = 'mothergoose';
+  state.meeting = 1;
   state.meetingActive = true;
   state.everStarted = true;
   state.startedAt = Date.now();
@@ -4025,7 +4025,7 @@ function startDemo() {
   demoRun = true;
   save();
   renderAll();
-  toast('演示开始：10 条示例发言会依次进入记录', 'info');
+  toast('鹅妈妈飞船 · 医疗室报尸：留意谁看到了击杀，谁只看到了倒地。', 'info');
 
   DEMO_LINES.forEach((line, i) => {
     demoTimers.push(setTimeout(() => {

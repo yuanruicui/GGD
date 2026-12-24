@@ -402,9 +402,21 @@ test('转写停顿只切一次；关闭设置清理定时',()=>{
   t.recog.onresult({resultIndex:0,results:[Object.assign([{transcript:'我是工程师'}],{isFinal:true})]});
   const job=[...timers.values()].find(x=>x.ms===4000);assert(job);job.fn();job.fn();assert.equal(t.state.activeSpeakerId,t.state.players[1].id);t.stopMic();
 });
+test('飞船演示：分清碰倒与击杀、管道与身份，优先核对报警时间但不定票',()=>{
+  t.startDemo();
+  const jobs=[...timers.values()].filter(x=>x.ms>=1050 && x.ms%1050===0).sort((a,b)=>a.ms-b.ms);
+  for(const job of jobs)job.fn();
+  const {evidence,claims,scores,vote}=t.analysis;
+  assert.equal(t.state.speeches.length,10);assert(t.state.speeches.every(s=>s.mapId==='mothergoose'&&s.meeting===1&&s.playerId!=='demo_6'));
+  for(const type of ['担保被否认','目击冲突'])assert(evidence.some(e=>e.type===type&&e.playerIds.includes('demo_5')&&e.quotes.length>=2),type);
+  assert(evidence.some(e=>e.type==='规则参考'&&e.title.includes('剑士')));
+  assert(!claims.some(c=>c.type==='kill'));assert.equal(scores.get('demo_4'),0);assert.equal(scores.get('demo_1'),0);
+  assert.equal(t.analysis.ranked[0].p.id,'demo_5');assert.equal(vote.playerId,null);
+  t.stopDemo();
+});
 test('演示后新局可正常归档，记录包含地图与职业笔记',()=>{
   t.setupDemo();t.newGame();assert(!t.state.players.some(p=>p.id.startsWith('demo_')));
-  say(1,'我是工程师，我在厨房');t.archiveGame();t.archiveGame();assert.equal(t.history.length,1);assert.equal(t.history[0].speeches[0].mapId,'mallard');
+  say(1,'我是工程师，我在电力室');t.archiveGame();t.archiveGame();assert.equal(t.history.length,1);assert.equal(t.history[0].speeches[0].mapId,'mothergoose');
 });
 test('旧存储迁移、坏存储回退不破坏有效记录',()=>{
   const valid=JSON.stringify(t.state);storage.set('ggd_copilot_state_v3','broken');storage.set('ggd_copilot_state_v1',valid);t.loadState();assert.equal(t.state.players.length,8);
