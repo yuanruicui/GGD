@@ -339,6 +339,8 @@ input,select,textarea{outline:none}
 .s-time{font-size:10px;color:var(--muted);font-family:var(--mono)}
 .s-tools{margin-left:auto;display:flex;align-items:center;gap:5px;opacity:0;transition:opacity .12s}
 .speech:hover .s-tools,.speech:focus-within .s-tools,.speech.pending .s-tools{opacity:1}
+.speech-editor textarea{width:100%;min-height:5em;margin:6px 0;padding:8px;border:1px solid var(--accent);border-radius:8px;background:var(--surface-2);font:inherit}
+.speech-original{font-size:.8rem;color:var(--muted);overflow-wrap:anywhere;margin:4px 0}.speech-original summary{cursor:pointer}
 .mini-select{
   height:23px;max-width:110px;padding:0 4px;
   background:var(--surface-3);border:1px solid var(--line-strong);
@@ -537,6 +539,21 @@ input,select,textarea{outline:none}
 .ocr-row span{width:34px;font-size:10px;color:var(--muted);font-family:var(--mono)}
 .ocr-row input{flex:1;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px}
 #ocrCanvas{width:100%;height:auto;background:#05070b;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+.ocr-stage{position:relative;margin-top:8px}.ocr-stage #ocrCanvas{display:block;margin:0;border:0}
+#ocrModal .field-row>.field{min-width:0}
+@media(max-width:650px){#ocrModal .ocr-layout-row{display:block}#ocrModal .ocr-layout-row>.field{max-width:none!important}}
+.ocr-drag-layer{position:absolute;inset:0;touch-action:none;user-select:none;overflow:hidden;cursor:crosshair}
+.ocr-grid-outline{position:absolute;border:2px dashed #fff;box-shadow:inset 0 0 0 1px #163234;cursor:move}
+.ocr-grip{position:absolute;width:22px;height:22px;background:#063f39;border:2px solid #81ffe7;border-radius:4px}
+.ocr-grip{z-index:3}.ocr-ruler{position:absolute;touch-action:none;padding:0;border:0;background:transparent;color:white;z-index:1}
+.ocr-ruler[data-axis="x"]{top:0;height:100%;width:18px;transform:translateX(-50%);cursor:ew-resize;border-radius:0;background:linear-gradient(to right,transparent 46%,#5eead4 46% 54%,transparent 54%)}
+.ocr-ruler[data-axis="y"]{left:0;width:100%;height:18px;transform:translateY(-50%);cursor:ns-resize;border-radius:0;background:linear-gradient(to bottom,transparent 46%,#5eead4 46% 54%,transparent 54%)}
+.ocr-ruler::before{position:absolute;top:0;left:0;background:#064d48;border-radius:3px;line-height:18px;width:18px;text-align:center}
+.ocr-ruler[data-axis=x]::before{content:"↔"}.ocr-ruler[data-axis=y]::before{content:"↕"}
+.ocr-ruler:focus-visible{outline:2px solid #fff;z-index:2}
+.ocr-grip[data-corner^="n"]{top:-2px}.ocr-grip[data-corner^="s"]{bottom:-2px}
+.ocr-grip[data-corner$="w"]{left:-2px}.ocr-grip[data-corner$="e"]{right:-2px}
+.ocr-grip[data-corner="ne"],.ocr-grip[data-corner="sw"]{cursor:nesw-resize}.ocr-grip[data-corner="nw"],.ocr-grip[data-corner="se"]{cursor:nwse-resize}
 .ocr-row input{min-width:0}
 .ocr-row small{grid-column:2/-1;color:var(--warn);font-size:10px}
 .ocr-self-settings{padding:12px;border:1px solid var(--line-strong);border-radius:8px;margin-bottom:14px}
@@ -952,7 +969,7 @@ summary{cursor:pointer}
           <span class="panel-sub" id="speechCount">0 条</span>
           <span class="spacer"></span>
           <button class="btn sm" id="reviewBtn" aria-haspopup="dialog" aria-controls="reviewDialog">对照地图</button>
-          <span class="panel-sub">悬停可改归属 / 删除</span>
+          <span class="panel-sub">可校正文字或归属</span>
         </div>
         <div class="speech-list" id="speechList"></div>
       </div>
@@ -1155,11 +1172,15 @@ summary{cursor:pointer}
         <div class="tip">默认截图不含自己。修改席位只调整预览，点「填入玩家」后生效；按固定编号核对，拖动发言顺序不会改变席位。</div>
         <div class="tip" id="ocrRosterSummary" role="status"></div>
       </div>
-      <div class="field-row">
+      <div class="field-row ocr-layout-row">
         <div class="field">
           <label>截图</label>
           <input type="file" id="ocrFile" accept="image/*" style="width:100%;font-size:12px;color:var(--muted)">
-          <canvas id="ocrCanvas"></canvas>
+          <div class="ocr-stage"><canvas id="ocrCanvas"></canvas>
+            <div class="ocr-drag-layer" id="ocrDragLayer" hidden>
+              <div class="ocr-grid-outline" id="ocrOutline"><span id="ocrRulers"></span><i class="ocr-grip" data-corner="nw"></i><i class="ocr-grip" data-corner="ne"></i><i class="ocr-grip" data-corner="sw"></i><i class="ocr-grip" data-corner="se"></i></div>
+            </div>
+          </div>
         </div>
         <div class="field" style="max-width:220px">
           <label for="ocrEngine">识别方式</label>
@@ -1167,12 +1188,18 @@ summary{cursor:pointer}
           <label for="ocrLayout">截图布局</label>
           <select id="ocrLayout"><option value="auto">自动定位会议卡片（推荐）</option><option value="grid">手动网格</option></select>
           <div class="tip" id="ocrLayoutHint">自动寻找卡片，只识别昵称，跳过头像与麦克风。</div>
-          <label>网格（手动模式）</label>
+          <div id="ocrGridSettings" hidden>
+          <button class="btn sm" id="ocrSixteen" type="button">16 格（4 行 × 4 列）</button>
+          <button class="btn sm" id="ocrFifteen" type="button">15 格（5 行 × 3 列）</button>
+          <button class="btn sm" id="ocrEven" type="button">恢复等分</button>
+          <button class="btn sm" id="ocrRedraw" type="button" aria-pressed="false">重新框选范围</button>
+          <label>网格行数 × 列数</label>
           <div style="display:flex;gap:8px">
-            <input type="number" id="ocrRows" value="2" min="1" max="6" title="行数">
-            <input type="number" id="ocrCols" value="4" min="1" max="6" title="列数">
+            <input type="number" id="ocrRows" value="2" min="1" max="16" aria-label="行数">
+            <input type="number" id="ocrCols" value="4" min="1" max="16" aria-label="列数">
           </div>
-          <div class="tip">行 × 列。默认 2 行 4 列，适合 8 人房。</div>
+          <div class="tip" id="ocrGridCount"></div>
+          <details><summary>精确调整边界和昵称范围</summary>
           <label>玩家区域边界（占整图百分比）</label>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
             <label>左<input id="ocrLeft" type="number" min="0" max="99" value="0"></label>
@@ -1183,6 +1210,8 @@ summary{cursor:pointer}
           <label>每席昵称范围（从该格顶部算起，%）</label>
           <div style="display:flex;gap:6px"><input id="ocrBandTop" type="number" min="0" max="99" value="0" aria-label="昵称范围顶部百分比"><input id="ocrBandBottom" type="number" min="1" max="100" value="100" aria-label="昵称范围底部百分比"></div>
           <div class="tip">让编号框对齐玩家卡片；如混入按钮文字，缩小每格昵称范围。空格保留席位，不会把后面的名字前移。</div>
+          </details>
+          </div>
           <button class="btn primary block" id="runOcrBtn" style="margin-top:10px">识别截图</button>
           <div class="tip" id="ocrStatus">首次识别需联网加载 OCR 库。</div>
         </div>
@@ -1561,7 +1590,8 @@ function normalizeGame(raw) {
     if(!x || typeof x.text!=='string') throw Error('发言结构无效');
     let id = /^[\w-]{1,80}$/.test(String(x.id||'')) ? String(x.id) : uid();
     if(speechIds.has(id)) id=uid(); speechIds.add(id);
-    return {id,meeting:positive(x.meeting),playerId:ids.get(String(x.playerId))||null,text:x.text.slice(0,1000),ts:stamp(x.ts),source:['manual','mic','import','demo'].includes(x.source)?x.source:'import',mapId:MAPS.some(m=>m.id===x.mapId)?x.mapId:s.settings.mapId};
+    const text=x.text.slice(0,1000),original=typeof x.originalText==='string'?x.originalText.slice(0,1000):'';
+    return {id,meeting:positive(x.meeting),playerId:ids.get(String(x.playerId))||null,text,...(original&&original!==text?{originalText:original}:{}),ts:stamp(x.ts),source:['manual','mic','import','demo'].includes(x.source)?x.source:'import',mapId:MAPS.some(m=>m.id===x.mapId)?x.mapId:s.settings.mapId};
   });
   s.roleNotes = (Array.isArray(raw.roleNotes)?raw.roleNotes:[]).filter(n=>n && ids.has(String(n.playerId)) && typeof n.role==='string').slice(-100).map(n=>({id:uid(),playerId:ids.get(String(n.playerId)),role:n.role.slice(0,30),meeting:positive(n.meeting),ts:stamp(n.ts)}));
   s.meeting = Math.max(positive(raw.meeting),...s.speeches.map(x=>x.meeting));
@@ -2557,7 +2587,7 @@ function commitSpeech(raw, source = 'manual', forcedPlayerId = null, opts = {}) 
   }
 
   const last = state.speeches[state.speeches.length - 1];
-  if (source === 'mic' && !opts.cloudFinal && last && last.playerId === playerId && last.text === text && Date.now() - last.ts < 2200) {
+  if (source === 'mic' && !opts.cloudFinal && last && last.playerId === playerId && (last.originalText??last.text) === text && Date.now() - last.ts < 2200) {
     return null;
   }
 
@@ -2603,6 +2633,16 @@ function assignSpeech(speechId, playerId) {
   toast(sp.playerId ? `已归属为 ${displayName(playerById(sp.playerId))}` : '已移入待归属', 'info', 1600);
 }
 
+let editingSpeech=null;
+function correctSpeech(sp,value){
+  const text=value.trim();
+  if(!state.speeches.includes(sp)||!text||text.length>1000)return false;
+  if(text!==sp.text){
+    sp.originalText??=sp.text;sp.text=text;
+    if(sp.text===sp.originalText)delete sp.originalText;
+  }
+  editingSpeech=null;save();renderAll();return true;
+}
 function deleteSpeech(speechId) {
   const sp = state.speeches.find(s => s.id === speechId);
   if (!sp) return;
@@ -2917,13 +2957,17 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
   const refSrc=buildRefSource(game.players);
   const result=[];
   const seen=new Set();
-  let selfContext=false,reportedContext=false,dreamContext=false;
+  let selfContext=false,reportedContext=false,dreamContext=false,recallNext=false;
   const parts=String(text).match(/[^，,。！？!?；;\n]+[，,。！？!?；;\n]?/g)||[];
   const moveVerb='(?:出发)?(?:走到|跑到|回到|经过|路过|去了|到了|到|去|回|在)';
   const nextStop=new RegExp(`^\\s*(?:然后|后来|之后|再|最后|接着|又|先)*(?:又)?${moveVerb}(?:了)?\\s*(${locSrc})`,'i');
   for(const [clauseIndex,part] of parts.entries()) {
     const clause=part.replace(/[，,。！？!?；;\n]$/,'').trim();
     if(!clause)continue;
+    // 回忆早先的位置仍可核对，但不充当下一站。“后来 / 随后”重新进入顺叙。
+    const recallHead=/^(?:我)?(?:在)?(?:进(?:入)?|去|到达?|离开|回到|走进|走出)[^，。！？]{1,14}?(?:之前|以前|前)|^(?:我)?(?:之前|先前|早些时候)|^(?:我)?刚才说的是/.test(clause);
+    const recall=recallHead||(recallNext&&!/^(?:我)?(?:后来|随后|之后|接着|然后|最后|现在)/.test(clause));
+    recallNext=recall&&/[，,]$/.test(part);
     // 引用、假设和反问不当作肯定声明。
     const reported=reportedContext || /^(?:他说|她说|\S{1,12}说我|听说|如果|假如|假设|就算|即使|哪怕)|[“”「」"]/.test(clause) || new RegExp(`^(${refSrc})\\s*(?:说|声称|表示|讲)`).test(clause);
     reportedContext=reported && /[，,]$/.test(part);
@@ -2935,7 +2979,7 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     const add=c=>{
       const key=[c.type,c.role,c.loc,c.targetId,c.killerId,c.victimId,c.outcome,c.action,timeKey,c.loc?clauseIndex:''].join('|');
       if(seen.has(key))return;seen.add(key);
-      result.push({...c,speakerId,meeting,speechId,mapId,timeKey,snippet:clause});
+      result.push({...c,...(recall&&['selfLoc','sawAt'].includes(c.type)?{recalled:true}:{}),speakerId,meeting,speechId,mapId,timeKey,snippet:clause});
     };
     if(reported || dream || uncertain || negative || /看到|看见|撞见|发现/.test(clause) || /^(?:\d+号|他|她)/.test(clause))selfContext=false;
     if(reported) continue;
@@ -2983,9 +3027,9 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     }
     if(negative || uncertain || dream) continue;
     // 路线按文字顺序保留；多个位置本身不增加嫌疑。
-    const selfRe=new RegExp(`(?:我(?:们|和[^，。]{1,12})?(?:整轮|全程|一直|刚才|刚刚|现在|当时|都|就|先|后来|报警时|开会前)*\\s*(?:从|待在|守在|蹲在|${moveVerb})(?:了)?|I(?: am|'m| was)? (?:in|at))\\s*(${locSrc})`,'gi');
+    const selfRe=new RegExp(`(?:我(?:们|和[^，。]{1,12})?(?:之前|先前|早些时候|整轮|全程|一直|刚才|刚刚|现在|当时|都|就|先|后来|随后|又|再|报警时|开会前)*\\s*(?:从|待在|守在|蹲在|${moveVerb})(?:了)?|I(?: am|'m| was)? (?:in|at))\\s*(${locSrc})`,'gi');
     let own=false;
-    const stop=loc=>{result.push({type:'selfLoc',loc:canonLoc(loc),speakerId,meeting,speechId,mapId,timeKey,snippet:clause});own=true;selfContext=true;};
+    const stop=loc=>{result.push({type:'selfLoc',loc:canonLoc(loc),...(recall?{recalled:true}:{}),speakerId,meeting,speechId,mapId,timeKey,snippet:clause});own=true;selfContext=true;};
     function follow(tail){let m;while((m=tail.match(nextStop))){stop(m[1]);tail=tail.slice(m[0].length);}}
     for(const m of clause.matchAll(selfRe)){stop(m[1]);follow(clause.slice(m.index+m[0].length));}
     if(!own && selfContext)follow(clause);
@@ -3076,8 +3120,8 @@ function analyzeAll() {
   const roleClaims = byType('role');
   const togetherClaims = byType('together').filter(c=>!c.speculative);
   const denials = byType('denyTogether');
-  const selfLocs = byType('selfLoc');
-  const sawAts = byType('sawAt');
+  const selfLocs = byType('selfLoc').filter(c=>!c.recalled);
+  const sawAts = byType('sawAt').filter(c=>!c.recalled);
   const kills = byType('kill');
   const vents = byType('vent');
   const accuses = byType('accuse').filter(c=>!c.speculative);
@@ -3557,6 +3601,7 @@ function mapTracking(claims, cursor=mapCursor, mapId=state.settings.mapId, trace
   const roomFor=c=>plan?.rooms.find(r=>r.name===c.loc || r.aliases.some(a=>a.toLowerCase()===c.loc.toLowerCase()));
   const latest=new Map(), previous=new Map(), segments=[];
   visible.forEach(c=>{
+    if(c.recalled)return;
     latest.set([c.meeting,c.type,c.type==='selfLoc'?c.speakerId:c.targetId,c.type==='sawAt'?c.speakerId:''].join('|'),c);
     if(c.type!=='selfLoc')return;
     const key=c.meeting+'|'+c.speakerId, room=roomFor(c), prev=previous.get(key);
@@ -3618,14 +3663,15 @@ function selectReviewSpeech(id){
   const shown=anchor?(review.points.get(anchor.id)||[]):[];
   const cutoff=anchor?past.indexOf(anchor)+1:0;
   const tracking=mapTracking(past.slice(0,cutoff).flatMap(s=>review.points.get(s.id)||[]),null,mapId,'');
-  const routeOwner=anchor?.playerId,own=tracking.visible.filter(c=>c.type==='selfLoc'&&c.speakerId===routeOwner);
+  const routeOwner=anchor?.playerId,own=tracking.visible.filter(c=>!c.recalled&&c.type==='selfLoc'&&c.speakerId===routeOwner);
   tracking.segments=mapTracking(own,null,mapId,true).segments;
   const stops=own.filter((c,i)=>i===0||c.loc!==own[i-1].loc);
   const trail=stops.length>1?`<p class="review-trail"><b>${esc(review.person(routeOwner)?.seat)}号本轮自报路线</b> · ${stops.map(c=>esc(c.loc)+(tracking.roomFor(c)?'':'（待定位）')).join(' → ')}</p>`:'';
   $('#reviewMapTitle').textContent=(MAPS.find(m=>m.id===mapId)?.name||'地图')+' · 第 '+round+' 轮';
-  $('#reviewBoard').innerHTML=renderFloorplan(tracking,{mapId,zoom:1,steps:shown,person:review.person});
+  const steps=shown.filter(c=>!c.recalled);
+  $('#reviewBoard').innerHTML=renderFloorplan(tracking,{mapId,zoom:1,steps,person:review.person});
   $('#reviewNotes').innerHTML=(points.length?'':anchor?'这条发言没有报点，地图保留此前的位置。':'截至这条发言，本轮还没有报点。')+
-    shown.map((c,n)=>`<div>${n+1}. ${esc(reviewPoint(c,review.person))}${tracking.roomFor(c)?'':'（待定位）'}</div>`).join('')+trail;
+    shown.map(c=>`<div>${c.recalled?'回忆（不连线）':(steps.indexOf(c)+1)+'.'} ${esc(reviewPoint(c,review.person))}${tracking.roomFor(c)?'':'（待定位）'}</div>`).join('')+trail;
 }
 function openMapReview(){
   const list=$('#speechList'),bounds=list.getBoundingClientRect();
@@ -3646,7 +3692,7 @@ function showReview(game,claims,first,archive=null){
     return `<div>${p.seat}号 ${esc(p.name)} · ${p.alive?'存活':'出局'}${notes.map(n=>` · 第 ${n.meeting} 轮标记：${esc(n.role)}`).join('')}</div>`;
   }).join(''):'';
   $('#reviewList').innerHTML=rows.slice().reverse().map(s=>{const p=person(s.playerId);
-    return `<button class="review-item" data-review="${esc(s.id)}"><small>第 ${s.meeting} 轮 · ${p?esc(p.seat+'号 '+p.name):'待归属'} · ${fmtTime(s.ts)}</small>${esc(s.text)}</button>`;
+    return `<button class="review-item" data-review="${esc(s.id)}"><small>第 ${s.meeting} 轮 · ${p?esc(p.seat+'号 '+p.name):'待归属'} · ${fmtTime(s.ts)}${s.originalText?' · 已校正':''}</small>${esc(s.text)}${s.originalText?`<small>原文：${esc(s.originalText)}</small>`:''}</button>`;
   }).join('')||(archive?'<p class="map-note">这局没有保存发言原文，可查看归档时的职业笔记。</p>':'<p class="map-note">还没有发言。记录第一条后，就可以在这里对照地图。</p>');
   $('#reviewDialog').showModal();
   const initial=review.first||rows.at(-1)?.id;
@@ -3687,12 +3733,12 @@ function renderMap() {
   $('#mapReplayLabel').textContent=mapCursor===null?`跟随最新 · ${all.length} 条报点`:`回放 ${claims.length} / ${all.length} · 只显示截至此处的信息`;
   const unplaced=tracking.latest.filter(c=>!tracking.roomFor(c));
   $('#mapUnplaced').innerHTML=unplaced.length?'<h3>待定位 · 地点没有匹配房间</h3>'+unplaced.map(c=>`<button class="map-pin" data-goto="${c.speechId}">R${c.meeting} · ${esc(displayName(playerById(c.type==='selfLoc'?c.speakerId:c.targetId)))} · ${esc(c.loc)} · ${c.type==='selfLoc'?'自报':'目击'} ↗</button>`).join(''):'';
-  const own=claims.filter(c=>c.type==='selfLoc'&&c.speakerId===routePlayer&&(mapPlayer||c.meeting===lastMove?.meeting));
+  const own=claims.filter(c=>!c.recalled&&c.type==='selfLoc'&&c.speakerId===routePlayer&&(mapPlayer||c.meeting===lastMove?.meeting));
   $('#mapRoute').textContent=own.length ? `${playerById(routePlayer)?.seat}号自报路线：${[...new Set(own.map(c=>c.meeting))].map(round=>`第${round}轮 ${own.filter(c=>c.meeting===round).filter((c,i,a)=>!i||c.loc!==a[i-1].loc).map(c=>c.loc+(tracking.roomFor(c)?'':'（待定位）')).join(' → ')}`).join(' ｜ ')}`:'说出两个地点即可连成自报路线，例如「我从餐厅去了厨房」。';
   const speechMap=new Map(state.speeches.map(s=>[s.id,s]));
   $('#mapTimeline').innerHTML=claims.slice().reverse().map(c=>{
     const sp=speechMap.get(c.speechId);
-    return `<div class="track-event"><button data-goto="${c.speechId}">R${c.meeting} · ${fmtTime(sp?.ts||0)} · ${esc(displayName(playerById(c.speakerId)))} ${c.type==='selfLoc'?'自报':`目击 ${esc(displayName(playerById(c.targetId)))}`} → ${esc(c.loc)}</button><div>${esc(c.snippet)}</div></div>`;
+    return `<div class="track-event"><button data-goto="${c.speechId}">R${c.meeting} · ${fmtTime(sp?.ts||0)} · ${esc(displayName(playerById(c.speakerId)))} ${c.type==='selfLoc'?'自报':`目击 ${esc(displayName(playerById(c.targetId)))}`}${c.recalled?'（回忆，不连线）':''} → ${esc(c.loc)}</button><div>${esc(c.snippet)}</div></div>`;
   }).join('')||'<p class="map-note">本筛选下还没有位置记录。例：1号：我是工程师，我在餐厅。2号：报警时看到1号在厨房。</p>';
 }
 
@@ -3803,8 +3849,8 @@ function tagMeta(c) {
     case 'roleDeny': return { cls: 'warn', text: `否认身份：${c.role}` };
     case 'together': return { cls: 'together', text: `担保：${n(c.targetId)}` };
     case 'denyTogether': return { cls: 'denyTogether', text: `否认与${n(c.targetId)}在一起` };
-    case 'selfLoc': return { cls: 'selfLoc', text: `位置：${c.loc}` };
-    case 'sawAt': return { cls: 'sawAt', text: `目击：${n(c.targetId)}在${c.loc}` };
+    case 'selfLoc': return { cls: 'selfLoc', text: `${c.recalled?'回忆 · ':''}位置：${c.loc}` };
+    case 'sawAt': return { cls: 'sawAt', text: `${c.recalled?'回忆 · ':''}目击：${n(c.targetId)}在${c.loc}` };
     case 'kill': return { cls: 'kill', text: `指认：${n(c.killerId)}刀了${c.victimId ? n(c.victimId) : '人'}` };
     case 'vent': return { cls: 'vent', text: `指认：${n(c.targetId)}钻管道` };
     case 'accuse': return { cls: 'accuse', text: `怀疑：${n(c.targetId)}` };
@@ -3824,6 +3870,8 @@ function tagMeta(c) {
 
 function renderSpeeches() {
   const wrap = $('#speechList');
+  if(editingSpeech&&!state.speeches.includes(editingSpeech))editingSpeech=null;
+  const held=editingSpeech&&wrap.querySelector(`[data-speech="${editingSpeech.id}"] .speech-editor`)?.closest('.speech');
   const conflictSpeechIds = new Set();
   analysis.evidence.forEach(ev => {
     if (ev.severity === 'low') return;
@@ -3848,7 +3896,7 @@ function renderSpeeches() {
   });
   const meetingNums = [...groups.keys()].sort((a, b) => b - a);
 
-  wrap.innerHTML = meetingNums.map(m => {
+  const html = meetingNums.map(m => {
     const list = groups.get(m).slice().sort((a, b) => b.ts - a.ts);
     const rows = list.map(sp => {
       const p = playerById(sp.playerId);
@@ -3879,11 +3927,13 @@ function renderSpeeches() {
               ${p ? `<span class="s-seat">${p.seat}号</span>` : ''}
               <span class="s-time">${fmtTime(sp.ts)}</span>
               <span class="s-tools">
+                <button class="btn sm" data-edit-speech="${sp.id}">校正</button>
                 <select class="mini-select" data-assign="${sp.id}" title="修改发言人">${opts}</select>
                 <button class="icon-btn del" data-del="${sp.id}" title="删除">✕</button>
               </span>
             </div>
-            <div class="s-text">${highlightText(sp.text)}</div>
+            ${editingSpeech===sp?`<form class="speech-editor"><label>校正这条发言<textarea name="draft" maxlength="1000" required>${esc(sp.text)}</textarea></label><button class="btn sm primary" type="submit">保存校正</button> <button class="btn sm" type="button" data-cancel-edit>取消</button></form>`:`<div class="s-text">${highlightText(sp.text)}</div>`}
+            ${sp.originalText?`<details class="speech-original"><summary>已校正 · 查看原文</summary><div>${esc(sp.originalText)}</div><button class="btn sm" data-restore-speech="${sp.id}">恢复原文</button></details>`:''}
             ${tagHTML ? `<div class="s-tags">${tagHTML}</div>` : ''}
             ${p ? '' : '<div class="s-assign">这条还没归属，选一下是谁说的</div>'}
           </div>
@@ -3893,6 +3943,17 @@ function renderSpeeches() {
     const active = m === state.meeting && state.meetingActive ? ' · 进行中' : '';
     return `<div class="round-label"><b>第 ${m} 轮</b><span>${list.length} 条${active}</span><span class="line"></span></div>${rows}`;
   }).join('');
+  if(!held){wrap.innerHTML=html;return;}
+  // 新发言到达时保持编辑框在 DOM 中，不打断中文输入法或选区。
+  const tmp=document.createElement('template');tmp.innerHTML=html;
+  const slot=tmp.content.querySelector(`[data-speech="${editingSpeech.id}"]`);
+  const before=document.createDocumentFragment(),after=document.createDocumentFragment();
+  while(slot.previousSibling)before.append(tmp.content.firstChild);
+  while(slot.nextSibling)after.append(slot.nextSibling);
+  const top=held.getBoundingClientRect().top;
+  while(held.previousSibling)held.previousSibling.remove();
+  while(held.nextSibling)held.nextSibling.remove();
+  held.before(before);held.after(after);wrap.scrollTop+=held.getBoundingClientRect().top-top;
 }
 
 function renderSuspicion() {
@@ -3965,6 +4026,7 @@ function renderEvidence() {
   }
 
   const sevText = { high: '高', medium: '中', low: '低' };
+  const corrected=new Set(state.speeches.filter(s=>s.originalText).map(s=>s.id));
   wrap.innerHTML = list.map(ev => {
     const quotes = ev.quotes.slice(0, 2).map(q => {
       const p = playerById(q.speakerId);
@@ -3972,7 +4034,7 @@ function renderEvidence() {
       return `<button class="ev-quote" data-goto="${q.speechId || ''}">
         <span class="q-who">${esc(who)}</span>
         <span class="q-text">${esc(q.text)}</span>
-        <span class="q-round">第${q.meeting}轮</span>
+        <span class="q-round">第${q.meeting}轮${corrected.has(q.speechId)?' · 已校正':''}</span>
       </button>`;
     }).join('');
     return `
@@ -4545,14 +4607,27 @@ async function loadPortableSession() {
   task.catch(()=>{if(portableSessionPromise===task)portableSessionPromise=null;});
   return task;
 }
-function portableNamePixels(region) {
+function portableNamePixels(region,manual=false) {
   const x=Math.max(0,Math.floor(region.x)),y=Math.max(0,Math.floor(region.y));
   const w=Math.max(1,Math.min(ocrImage.width,Math.floor(region.x+region.w))-x),h=Math.max(1,Math.min(ocrImage.height,Math.floor(region.y+region.h))-y);
   const source=ocrImage.getContext('2d').getImageData(x,y,w,h),d=source.data;
+  // 手动框不保证是游戏里的白字昵称。用框内占比最高的底色找对比笔画，
+  // 再从原图裁紧这一行；长宽比不能由整张卡片（含大面积留白）决定。
+  let background;
+  if(manual){
+    const bins=new Uint32Array(4096);let best=0;
+    const stride=Math.max(1,Math.floor(w*h/8000));
+    for(let i=0;i<d.length;i+=4*stride){
+      const key=(d[i]>>4)*256+(d[i+1]>>4)*16+(d[i+2]>>4);
+      if(++bins[key]>bins[best])best=key;
+    }
+    background=[(best>>8)*16+8,((best>>4)&15)*16+8,(best&15)*16+8];
+  }
   let left=w,right=-1,top=h,bottom=-1,count=0;
   for(let row=0;row<h;row++)for(let col=0;col<w;col++){
     const i=(row*w+col)*4,low=Math.min(d[i],d[i+1],d[i+2]),high=Math.max(d[i],d[i+1],d[i+2]);
-    if(low>=180&&high-low<65){left=Math.min(left,col);right=Math.max(right,col);top=Math.min(top,row);bottom=Math.max(bottom,row);count++;}
+    const ink=manual?Math.max(Math.abs(d[i]-background[0]),Math.abs(d[i+1]-background[1]),Math.abs(d[i+2]-background[2]))>55:low>=180&&high-low<65;
+    if(ink){left=Math.min(left,col);right=Math.max(right,col);top=Math.min(top,row);bottom=Math.max(bottom,row);count++;}
   }
   if(count<12||right-left<3||bottom-top<3)return null;
   left=Math.max(0,left-3);top=Math.max(0,top-3);right=Math.min(w-1,right+3);bottom=Math.min(h-1,bottom+3);
@@ -4569,7 +4644,7 @@ function portableTensor(pixels) {
   }
   return {data,dims:[1,3,48,width]};
 }
-async function runPortableOcr(regions,generation,status) {
+async function runPortableOcr(regions,generation,status,manual=false) {
   status.textContent='正在加载通用高精度模型（首次约 21 MB，另需识别引擎）…';
   const {session,characters}=await loadPortableSession();
   if(generation!==ocrGeneration)return;
@@ -4577,7 +4652,11 @@ async function runPortableOcr(regions,generation,status) {
   for(let i=0;i<regions.length;i++){
     if(generation!==ocrGeneration)return;
     status.textContent=`通用高精度正在识别第 ${i+1} / ${regions.length} 席…`;
-    const pixels=portableNamePixels(regions[i]);
+    // 已知卡片样式时只在本格内提取完整昵称行；绝不改变网格几何或席位编号。
+    const cell=regions[i],w=ocrImage.width,h=ocrImage.height;
+    const lines=manual?ocrCards.map(r=>({x:r.x*w,y:r.y*h,w:r.w*w,h:r.h*h})).filter(r=>
+      r.x>=cell.x&&r.y>=cell.y&&r.x+r.w<=cell.x+cell.w&&r.y+r.h<=cell.y+cell.h):[];
+    const pixels=portableNamePixels(lines.length===1?lines[0]:cell,manual&&lines.length!==1);
     if(!pixels){results.push({text:'',confidence:0,candidates:[]});continue;}
     const tensor=portableTensor(pixels);
     portableInference=portableInference.catch(()=>{}).then(async()=>{
@@ -4592,7 +4671,8 @@ async function runPortableOcr(regions,generation,status) {
   }
   if(generation!==ocrGeneration)return;
   setOcrResults(results,regions);
-  status.textContent=`通用高精度识别完成：${results.filter(r=>r.text).length} 个昵称 / ${regions.length} 个位置。请对照原字确认后填入。`;
+  const found=results.filter(r=>r.text).length;
+  status.textContent=manual&&!found?'网格内没有读到昵称。请将编号框对准文字，用「每席昵称范围」排除头像和按钮，再点识别。':`通用高精度识别完成：${found} 个昵称 / ${regions.length} 个位置。请对照原字确认后填入。`;
 }
 function loadTesseract() {
   if (window.Tesseract) return Promise.resolve(true);
@@ -4787,12 +4867,12 @@ function findOcrCards() {
   const c=document.createElement('canvas');c.width=Math.min(800,ocrImage.width);c.height=Math.round(ocrImage.height*c.width/ocrImage.width);
   const ctx=c.getContext('2d');ctx.drawImage(ocrImage,0,0,c.width,c.height);
   ocrCards=detectOcrCards(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height);
-  $('#ocrLayoutHint').textContent=ocrCards.length ? `找到 ${ocrCards.length} 个卡片位置，按从左到右、从上到下编号；请对照实际席位。` : '未找到完整会议卡片，请选择手动网格并对齐昵称区域。';
 }
 function selectedOcrRegions(width,height) {
   if($('#ocrLayout').value==='grid')return ocrRegions(width,height);
+  const cards=ocrCards.map(r=>({x:r.x*width,y:r.y*height,w:r.w*width,h:r.h*height}));
   if(!ocrCards.length)throw Error('未定位到会议卡片，请切换手动网格；不会按错误的默认网格继续识别');
-  return ocrCards.map(r=>({x:r.x*width,y:r.y*height,w:r.w*width,h:r.h*height}));
+  return cards;
 }
 function invalidateOcr() {
   ocrGeneration++;
@@ -4803,16 +4883,114 @@ function invalidateOcr() {
 }
 function ocrRegions(width,height) {
   const num=(id,fallback)=>{const v=$('#'+id).value;return v===''?fallback:Number(v);};
-  const rows=clamp(Math.floor(num('ocrRows',2)),1,6),cols=clamp(Math.floor(num('ocrCols',4)),1,6);
+  const rows=clamp(Math.floor(num('ocrRows',2)),1,16),cols=clamp(Math.floor(num('ocrCols',4)),1,16);
   const left=clamp(num('ocrLeft',0),0,99)/100,top=clamp(num('ocrTop',0),0,99)/100;
   const right=clamp(num('ocrRight',100),1,100)/100,bottom=clamp(num('ocrBottom',100),1,100)/100;
   const bandTop=clamp(num('ocrBandTop',0),0,99)/100,bandBottom=clamp(num('ocrBandBottom',100),1,100)/100;
   if(![rows,cols,left,top,right,bottom,bandTop,bandBottom].every(Number.isFinite) || right<=left || bottom<=top || bandBottom<=bandTop) throw Error('区域边界无效：右/下边界必须大于左/上边界');
   if(rows*cols>16)throw Error('网格最多支持 16 席，请调整行列');
-  const w=width*(right-left)/cols,h=height*(bottom-top)/rows;
-  return Array.from({length:rows*cols},(_,i)=>({x:width*left+(i%cols)*w,y:height*top+Math.floor(i/cols)*h+h*bandTop,w,h:h*(bandBottom-bandTop)}));
+  const xs=gridCuts('x',cols),ys=gridCuts('y',rows);
+  return Array.from({length:rows*cols},(_,i)=>{
+    const col=i%cols,row=Math.floor(i/cols),h=height*(bottom-top)*(ys[row+1]-ys[row]);
+    return {x:width*(left+(right-left)*xs[col]),y:height*(top+(bottom-top)*ys[row])+h*bandTop,
+      w:width*(right-left)*(xs[col+1]-xs[col]),h:h*(bandBottom-bandTop)};
+  });
+}
+// 分隔线存成外框内的比例，平移、缩放以及原图/预览分辨率变化不会打乱席位。
+const rulerCuts={x:[],y:[]};
+function gridCuts(axis,count){
+  if(rulerCuts[axis].length!==count+1)rulerCuts[axis]=Array.from({length:count+1},(_,i)=>i/count);
+  return rulerCuts[axis];
+}
+function renderRulers(){
+  const wrap=$('#ocrRulers'),rows=Number($('#ocrRows').value),cols=Number($('#ocrCols').value);
+  const key=Number.isInteger(rows)&&Number.isInteger(cols)&&rows>0&&cols>0&&rows*cols<=16?rows+'x'+cols:'';
+  if(wrap.dataset.layout!==key){
+    wrap.dataset.layout=key;
+    wrap.innerHTML=key?[['x',cols],['y',rows]].map(([axis,n])=>Array.from({length:n-1},(_,i)=>
+      `<button type="button" class="ocr-ruler" role="slider" aria-label="第${i+1}条${axis==='x'?'竖':'横'}尺" aria-orientation="${axis==='x'?'horizontal':'vertical'}" data-axis="${axis}" data-index="${i+1}"></button>`).join('')).join(''):'';
+  }
+  if(!key)return;
+  for(const el of wrap.children){
+    const axis=el.dataset.axis,i=Number(el.dataset.index),cuts=gridCuts(axis,axis==='x'?cols:rows);
+    el.style[axis==='x'?'left':'top']=cuts[i]*100+'%';
+    for(const [k,v] of [['min',cuts[i-1]+.01],['max',cuts[i+1]-.01],['now',cuts[i]]])el.setAttribute('aria-value'+k,String(Math.round(v*100)));
+  }
+}
+const gridBoundIds=['ocrLeft','ocrTop','ocrRight','ocrBottom'];
+function gridBounds(){return gridBoundIds.map((id,i)=>Number($('#'+id).value||[0,0,100,100][i]));}
+function writeGridBounds(box){box.forEach((n,i)=>$('#'+gridBoundIds[i]).value=String(Math.round(n*100)/100));}
+function bindGridDrag(){
+  const layer=$('#ocrDragLayer'),redraw=$('#ocrRedraw');
+  let drag=null;
+  const arm=on=>{redraw.setAttribute('aria-pressed',String(on));redraw.textContent=on?'拖出新范围…':'重新框选范围';};
+  const point=(e,r)=>[clamp((e.clientX-r.left)*100/r.width,0,100),clamp((e.clientY-r.top)*100/r.height,0,100)];
+  const reset=()=>{const d=drag;drag=null;if(d&&layer.hasPointerCapture(d.id))layer.releasePointerCapture(d.id);arm(false);};
+  redraw.addEventListener('click',()=>{if(!ocrImage){toast('请先选择截图','info');return;}const on=redraw.getAttribute('aria-pressed')!=='true';arm(on);if(on)layer.scrollIntoView({block:'nearest'});});
+  function even(rows,cols){
+    reset();$('#ocrRows').value=rows;$('#ocrCols').value=cols;
+    rulerCuts.x=[];rulerCuts.y=[];invalidateOcr();renderOcrGrid();$('#ocrStatus').textContent='已恢复等分，拖动横尺或竖尺即可单独调整。';
+  }
+  $('#ocrSixteen').addEventListener('click',()=>even(4,4));
+  $('#ocrFifteen').addEventListener('click',()=>even(5,3));
+  $('#ocrEven').addEventListener('click',()=>even($('#ocrRows').value,$('#ocrCols').value));
+  function moveRuler(axis,i,v){const a=rulerCuts[axis];a[i]=clamp(v,a[i-1]+.01,a[i+1]-.01);}
+  layer.addEventListener('keydown',e=>{
+    const axis=e.target.dataset.axis;if(!axis)return;
+    const keys=axis==='x'?['ArrowLeft','ArrowRight']:['ArrowUp','ArrowDown'],k=keys.indexOf(e.key);if(k<0)return;
+    e.preventDefault();e.stopPropagation();const i=Number(e.target.dataset.index);
+    moveRuler(axis,i,rulerCuts[axis][i]+(k?1:-1)*(e.shiftKey ? 0.05 : 0.005));invalidateOcr();renderOcrGrid();
+  });
+  layer.addEventListener('pointerdown',e=>{
+    if(!ocrImage||drag||!e.isPrimary||e.button!==0)return;
+    const axis=e.target.dataset.axis,index=Number(e.target.dataset.index);
+    const mode=redraw.getAttribute('aria-pressed')==='true'?'new':axis?'ruler':e.target.dataset.corner||(e.target===layer?'new':'move');
+    const rect=layer.getBoundingClientRect();
+    drag={id:e.pointerId,start:point(e,rect),rect,box:gridBounds(),mode,axis,index,cut:axis?rulerCuts[axis][index]:0,changed:false};
+    layer.setPointerCapture(e.pointerId);e.preventDefault();
+  });
+  function update(e){
+    if(!drag||drag.id!==e.pointerId)return;
+    const [x,y]=point(e,drag.rect),[sx,sy]=drag.start,[l,t,r,b]=drag.box,m=drag.mode;
+    if(x===sx&&y===sy&&!drag.changed)return;
+    let box;
+    if(m==='ruler'){
+      const {axis,index,cut}=drag;
+      moveRuler(axis,index,cut+(axis==='x'?(x-sx)/(r-l):(y-sy)/(b-t)));
+      if(!drag.changed){invalidateOcr();drag.changed=true;}
+      renderOcrGrid();$('#ocrStatus').textContent='分隔线已移动，请重新识别。';return;
+    }else if(m==='new'){
+      if(Math.abs(x-sx)<2||Math.abs(y-sy)<2)return;
+      box=[Math.min(x,sx),Math.min(y,sy),Math.max(x,sx),Math.max(y,sy)];
+    }else if(m==='move'){
+      const dx=clamp(x-sx,-l,100-r),dy=clamp(y-sy,-t,100-b);box=[l+dx,t+dy,r+dx,b+dy];
+    }else{
+      box=[m.includes('w')?clamp(l+x-sx,0,r-2):l,m.includes('n')?clamp(t+y-sy,0,b-2):t,
+           m.includes('e')?clamp(r+x-sx,l+2,100):r,m.includes('s')?clamp(b+y-sy,t+2,100):b];
+    }
+    if(!drag.changed){invalidateOcr();drag.changed=true;}
+    writeGridBounds(box);renderOcrGrid();$('#ocrStatus').textContent='已调整，点「识别网格内昵称」读取新范围。';
+  }
+  layer.addEventListener('pointermove',update);
+  layer.addEventListener('pointerup',e=>{if(drag?.id===e.pointerId){update(e);reset();}});
+  layer.addEventListener('pointercancel',e=>{if(drag?.id===e.pointerId){if(drag.mode==='ruler')rulerCuts[drag.axis][drag.index]=drag.cut;else writeGridBounds(drag.box);reset();renderOcrGrid();}});
+  layer.addEventListener('lostpointercapture',reset);
+  $('#ocrLayout').addEventListener('change',reset);
+  $('#ocrFile').addEventListener('change',reset);
 }
 function renderOcrGrid() {
+  const manual=$('#ocrLayout').value==='grid';
+  $('#ocrGridSettings').hidden=!manual;
+  $('#ocrDragLayer').hidden=!manual||!ocrImage;
+  if(manual){
+    renderRulers();
+    const [l,t,r,b]=gridBounds();
+    Object.assign($('#ocrOutline').style,{left:l+'%',top:t+'%',width:(r-l)+'%',height:(b-t)+'%'});
+    const count=Number($('#ocrRows').value)*Number($('#ocrCols').value);
+    $('#ocrGridCount').textContent=count>0&&count<=16?`共 ${count} 格，按从左到右、从上到下编号。`:'请设置 1–16 格。';
+  }
+  $('#runOcrBtn').textContent=manual?'识别网格内昵称':'识别截图';
+  $('#ocrLayoutHint').textContent=manual?'拖 ↕ 横尺调行高，拖 ↔ 竖尺调列宽。拖格内空白移动整组，拖四角缩放。':!ocrImage?'自动寻找卡片，只识别昵称。':ocrCards.length?`找到 ${ocrCards.length} 个卡片位置，按从左到右、从上到下编号。`:'未找到完整会议卡片，请切换手动网格。';
   if(!ocrImage)return;
   const c=$('#ocrCanvas'),scale=Math.min(1,1000/ocrImage.width);
   c.width=Math.round(ocrImage.width*scale);c.height=Math.round(ocrImage.height*scale);
@@ -4820,12 +4998,14 @@ function renderOcrGrid() {
   try {
     selectedOcrRegions(c.width,c.height).forEach((r,i)=>{
       ctx.strokeStyle='#5eead4';ctx.lineWidth=2;ctx.strokeRect(r.x,r.y,r.w,r.h);
-      ctx.fillStyle='#062a25';ctx.fillRect(r.x,r.y,25,20);
-      ctx.fillStyle='#5eead4';ctx.font='14px sans-serif';ctx.fillText(String(i+1),r.x+4,r.y+15);
+      const nx=manual?r.x+Math.min(r.w*.20,30):r.x;
+      ctx.fillStyle='#062a25';ctx.fillRect(nx,r.y,25,20);
+      ctx.fillStyle='#5eead4';ctx.font='14px sans-serif';ctx.fillText(String(i+1),nx+4,r.y+15);
     });
   } catch(e){$('#ocrStatus').textContent=e.message;}
 }
 async function selectOcrFile(file) {
+  rulerCuts.x=[];rulerCuts.y=[];
   invalidateOcr();ocrImage=null;ocrCards=[];
   if(!file)return;
   const generation=ocrGeneration;
@@ -4878,7 +5058,7 @@ async function runOcr() {
     const auto=$('#ocrLayout').value!=='grid';
     const regions=selectedOcrRegions(ocrImage.width,ocrImage.height);
     const engine=$('#ocrEngine').value||'portable';
-    if(engine==='portable'){await runPortableOcr(regions,generation,status);return;}
+    if(engine==='portable'){await runPortableOcr(regions,generation,status,!auto);return;}
     if(engine==='native'){
       if(!nativeOcrAvailable())throw Error('Mac 本机服务不可用，请选择通用高精度');
       status.textContent='正在使用 Mac 高精度识别，截图只交给本机处理…';
@@ -5023,9 +5203,10 @@ function bindEvents() {
   $('#asrAuthMode').addEventListener('change',()=>renderRecorder());
   $('#clearAsrApiKey').addEventListener('click',()=>{$('#asrApiKey').value='';toast('个人密钥已清空');});
   $('#audioGain').addEventListener('input',e=>{state.settings.audioGain=clamp(Number(e.target.value),1,6);const session=cloudSession||audioSession;if(session?.gain)session.gain.gain.setTargetAtTime(state.settings.audioGain,session.context.currentTime,.05);$('#audioGainLabel').textContent=state.settings.audioGain+'×';save();});
-  $('#ocrLayout').addEventListener('change',()=>{invalidateOcr();renderOcrGrid();});
+  bindGridDrag();
+  $('#ocrLayout').addEventListener('change',()=>{invalidateOcr();$('#ocrStatus').textContent=ocrImage?'请核对编号框，再点识别。':'请先选择截图。';renderOcrGrid();});
   $('#ocrEngine').addEventListener('change',()=>{invalidateOcr();$('#ocrStatus').textContent='识别方式已切换，请重新识别。';});
-  ocrControls.forEach(id=>$('#'+id).addEventListener('input',()=>{$('#ocrLayout').value='grid';invalidateOcr();renderOcrGrid();}));
+  ocrControls.forEach(id=>$('#'+id).addEventListener('input',()=>{if($('#ocrLayout').value!=='grid')return;invalidateOcr();$('#ocrStatus').textContent='网格已调整，请重新识别。';renderOcrGrid();}));
   $('#turnApply').addEventListener('click',()=>{if(applyTurnOrder($('#turnInput').value))$('#turnInput').value='';});
   $('#undoBtn').addEventListener('click',()=>{stopDemo();const s=state.speeches.at(-1);if(s)deleteSpeech(s.id);});
   $('#copyMdBtn').addEventListener('click',()=>copyText(`## 第 ${state.meeting} 轮速报\n\n${lastBriefText}\n\n### 身份声明\n${analysis.claims.filter(c=>c.type==='role').map(c=>`- ${displayName(playerById(c.speakerId))}：${c.role}（第${c.meeting}轮，自报）`).join('\n')}\n\n### 待核对\n${analysis.evidence.map(e=>`- ${e.title}：${e.detail}`).join('\n')}`));
@@ -5166,10 +5347,30 @@ function bindEvents() {
     if (sel) assignSpeech(sel.dataset.assign, sel.value || null);
   });
   $('#speechList').addEventListener('click', (e) => {
+    const edit=e.target.closest('[data-edit-speech]'),cancel=e.target.closest('[data-cancel-edit]'),restore=e.target.closest('[data-restore-speech]');
+    if(edit){
+      const sp=state.speeches.find(s=>s.id===edit.dataset.editSpeech);if(!sp)return;
+      if(editingSpeech!==sp&&editingSpeech&&!confirm('放弃正在编辑的草稿？'))return;
+      editingSpeech=sp;renderSpeeches();$('#speechList .speech-editor textarea')?.focus();return;
+    }
+    if(cancel){const id=editingSpeech?.id;editingSpeech=null;renderSpeeches();$(`[data-edit-speech="${id}"]`)?.focus();return;}
+    if(restore){const sp=state.speeches.find(s=>s.id===restore.dataset.restoreSpeech);
+      if(sp?.originalText&&confirm('恢复这条发言的首次原文，并重新分析？'))correctSpeech(sp,sp.originalText);return;}
     const del = e.target.closest('[data-del]');
     if (del) { deleteSpeech(del.dataset.del); return; }
     const ref = e.target.closest('mark.ref');
     if (ref) setActiveSpeaker(ref.dataset.ref);
+  });
+  $('#speechList').addEventListener('submit',e=>{
+    if(!e.target.matches('.speech-editor'))return;e.preventDefault();
+    const sp=editingSpeech;if(!sp)return;
+    if(correctSpeech(sp,e.target.elements.draft.value))$(`[data-edit-speech="${sp.id}"]`)?.focus();
+    else toast('请输入 1–1000 字的发言。','warn');
+  });
+  $('#speechList').addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!e.isComposing&&e.target.closest('.speech-editor')){
+      e.preventDefault();e.stopPropagation();e.target.closest('.speech-editor').querySelector('[data-cancel-edit]').click();
+    }
   });
 
   $('#suspicionList').addEventListener('click', (e) => {
@@ -5208,6 +5409,7 @@ function bindEvents() {
     renderSelfSettings();
     $('#ocrEngine option[value="native"]').disabled=!nativeOcrAvailable();
     $('#ocrEngineHint').textContent='通用高精度 OCR · 无需安装本机程序，截图在当前浏览器处理';
+    renderOcrGrid();
     $('#ocrStatus').textContent = '首次识别需联网加载 OCR 库。';
     openModal('ocrModal');
   });

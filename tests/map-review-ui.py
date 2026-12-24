@@ -50,13 +50,30 @@ def verify(browser, width, filename):
     page.locator("#closeReview").click()
     assert not page.locator("#reviewDialog").is_visible()
     assert page.locator('#speechList .speech').filter(has_text="我是工程师").is_visible()
+    row=page.locator('#speechList .speech').filter(has_text="我是工程师")
+    if width>=768:row.hover()
+    row.get_by_role('button',name='校正',exact=True).click()
+    draft=row.locator('textarea');draft.fill('我在图书馆')
+    page.evaluate("window.testDraft=document.activeElement; GGD.commitSpeech('我在厨房','mic',GGD.state.players[1].id)")
+    assert draft.input_value()=='我在图书馆' and draft.evaluate('el=>el===window.testDraft && el===document.activeElement')
+    row.get_by_role('button',name='保存校正').click()
+    row.locator('summary').click();assert '已校正' in row.inner_text() and '我是工程师' in row.inner_text()
+    page.reload()
+    show.click()
+    items.filter(has_text="原文：我是工程师").click()
+    assert '图书馆' in notes.inner_text()
+    page.keyboard.press('Escape')
+    row.locator('summary').click()
+    page.once('dialog',lambda d:d.accept())
+    row.get_by_role('button',name='恢复原文').click()
+    assert not row.locator('summary').count()
     # 模拟归档 A，而 B 继续开会；旧局的昵称与地点别名只能从 A 解析。
     old = {"id":"old", "date":1700000000000, "meetingCount":2, "speechCount":2,
            "players":[{"id":"a1","name":"青竹"},{"id":"a2","name":"小麦"}],
            "settings":{"mapId":"bloodhaven","customLocations":{"bloodhaven":[{"name":"教堂","aliases":["老地方"]}]}},
            "roleNotes":[{"role":"侦探","playerId":"a2","meeting":2}],
            "speeches":[{"id":"s1","playerId":"a1","meeting":1,"mapId":"bloodhaven","text":"我在老地方"},
-                       {"id":"s2","playerId":"a1","meeting":2,"mapId":"bloodhaven","text":"我看到小麦在太平间"}]}
+                       {"id":"s2","playerId":"a1","meeting":2,"mapId":"bloodhaven","text":"我看到小麦在太平间","originalText":"我看到小麦在医院"}]}
     archives=[old,dict(old,id="notes",speeches=[],speechCount=0),{"id":"legacy","date":1600000000000,"count":5}]
     page.evaluate("a=>localStorage.setItem('ggd_copilot_history_v1',JSON.stringify(a))",archives)
     page.reload()
@@ -74,6 +91,8 @@ def verify(browser, width, filename):
     page.keyboard.press("Escape")
     page.locator('[data-review-history="old"]').click()
     assert "历史复盘 · 只读" in page.locator("#reviewTitle").inner_text()
+    assert '原文：我看到小麦在医院' in page.locator("#reviewList").inner_text()
+    assert not page.locator('#reviewDialog [data-edit-speech],#reviewDialog textarea').count()
     assert "1号目击2号在太平间" in notes.inner_text()
     items.filter(has_text="我在老地方").click()
     assert "1号自报：教堂" in notes.inner_text()
@@ -87,6 +106,7 @@ def verify(browser, width, filename):
         page.locator('[data-export-history="old"]').click()
     data=json.loads(Path(download.value.path()).read_text())["state"]
     assert data["players"][1]["name"]=="小麦" and data["roleNotes"][0]["role"]=="侦探" and len(data["speeches"])==2
+    assert data["speeches"][1]["originalText"]=="我看到小麦在医院"
     assert page.evaluate("localStorage.getItem('ggd_copilot_history_v1')")==original
     page.locator('#historyModal .modal-close').click()
     assert page.evaluate("GGD.state.speeches.at(-1).text")=="本局继续记录"

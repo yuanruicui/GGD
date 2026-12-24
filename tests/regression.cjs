@@ -14,7 +14,7 @@ const inject=`window.TEST={
  reset(){stopMic(true);state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
- get history(){return history},get listening(){return wantListen},DEMO_CASES,nextDemo,setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
+ get history(){return history},get listening(){return wantListen},DEMO_CASES,nextDemo,correctSpeech,setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
  saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,openRosterModal,applyRosterNames,parseRosterText,setPlayerCount,
  readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
@@ -26,6 +26,28 @@ const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
 const research=fs.readFileSync(path.join(__dirname,'fixtures/话术与情景.md'),'utf8');
+test('原位校正保留身份、时点与首次原文，重新解析但不执行切人指令',()=>{
+  const sp=say(1,'我验了3号有刀，我在餐厅'),before={...sp},active=t.state.activeSpeakerId;
+  const changed='我验了3号没刀，我在厨房';
+  assert(!t.correctSpeech(sp,'  '));assert(t.correctSpeech(sp,changed));
+  for(const k of ['id','playerId','ts','mapId','meeting','source'])assert.equal(sp[k],before[k]);
+  assert.equal(t.state.speeches.length,1);assert.equal(sp.originalText,before.text);
+  assert.equal(t.analysis.claims.find(c=>c.type==='check').outcome,'无刀');
+  assert.deepEqual(Array.from(t.locationClaims(),c=>c.loc),['厨房']);
+  t.correctSpeech(sp,'过麦');assert.equal(t.state.activeSpeakerId,active);assert.equal(sp.originalText,before.text);
+  t.loadState();const saved=t.state.speeches[0];assert.equal(saved.originalText,before.text);
+  t.correctSpeech(saved,saved.originalText);assert(!('originalText' in saved));
+  assert.equal(t.analysis.claims.find(c=>c.type==='check').outcome,'有刀');
+});
+test('补述进厨房前的位置不会把走廊画成下一站；真正折返仍连线',()=>{
+  t.setPlayer(t.state.players[0].id);say(1,'我从餐厅经过走廊再到厨房。进厨房之前，我在走廊遇见了阿明。');
+  const points=t.locationClaims(),tr=t.mapTracking(points);
+  assert(points.at(-1).recalled);assert.equal(tr.latest[0].loc,'厨房');assert.equal(tr.segments.length,2);
+  assert.equal(elements.get('#mapRoute').textContent.split('→').length,3);
+  assert(elements.get('#mapTimeline').innerHTML.includes('回忆，不连线'));
+  say(1,'后来我又回到走廊');assert.equal(t.mapTracking(t.locationClaims()).segments.length,3);
+  assert.equal(t.mapTracking(t.locationClaims()).latest[0].loc,'走廊');
+});
 test('归档写满时当前局仍可恢复；腾出空间后重试才清局',()=>{
   say(1,'我是警长');t.saveRoleNote(t.state.players[1].id,'工程师');
   const saved=storage.get('ggd_copilot_state_v3'),oldWrite=ctx.localStorage.setItem;
