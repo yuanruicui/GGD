@@ -21,10 +21,12 @@ def upload(page, file):
 
 
 with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler,
-        directory=Path(__file__).resolve().parents[1] / 'web')) as server, sync_playwright() as pw:
+        directory=Path(__file__).resolve().parents[1] / ('public' if os.getenv('GGD_BUNDLED_OCR') else 'web'))) as server, sync_playwright() as pw:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     browser = pw.chromium.launch(channel='chrome')
     page = browser.new_page(viewport={'width':1440,'height':1000})
+    if os.getenv('GGD_BUNDLED_OCR'):
+        page.route('https://**/*',lambda r:r.abort())
     if os.getenv('GGD_ORT_DIR'):
         def serve_runtime(route):
             path = Path(os.environ['GGD_ORT_DIR']) / route.request.url.split('/')[-1]

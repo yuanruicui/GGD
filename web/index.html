@@ -4529,7 +4529,9 @@ function openHistoryModal() {
 }
 
 // ==================== 截图识名 ====================
-const PORTABLE_OCR_BASE='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+const bundledOcrPath=document.querySelector('meta[name="ggd-ocr-assets"]')?.content;
+const bundledOcr=bundledOcrPath&&/^https?:$/.test(location.protocol)?new URL(bundledOcrPath,location.href).href:'';
+const PORTABLE_OCR_BASE=bundledOcr||'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const PORTABLE_OCR_MODEL='https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx';
 let portableRuntimePromise=null,portableSessionPromise=null,portableInference=Promise.resolve();
 function loadPortableRuntime() {
@@ -4537,9 +4539,9 @@ function loadPortableRuntime() {
   if(portableRuntimePromise)return portableRuntimePromise;
   portableRuntimePromise=new Promise((resolve,reject)=>{
     const s=document.createElement('script');
-    const fail=()=>{clearTimeout(timer);s.remove();reject(Error('识别引擎加载失败，请检查网络后重试，或选择兼容识别'));};
+    const fail=()=>{clearTimeout(timer);s.remove();reject(Error((bundledOcr?'本站':'外部')+'高精度识别引擎未加载。请重试；无需重新框选。'));};
     const timer=setTimeout(fail,25000);
-    s.src=PORTABLE_OCR_BASE+'ort.min.js';s.onload=()=>{clearTimeout(timer);window.ort?resolve():fail();};s.onerror=fail;
+    s.src=PORTABLE_OCR_BASE+(bundledOcr?'ort.wasm.min.js':'ort.min.js');s.onload=()=>{clearTimeout(timer);window.ort?resolve():fail();};s.onerror=fail;
     document.head.appendChild(s);
   }).catch(e=>{portableRuntimePromise=null;throw e;});
   return portableRuntimePromise;
@@ -4583,18 +4585,24 @@ async function loadPortableSession() {
   const task=(async()=>{
     await loadPortableRuntime();
     ort.env.wasm.wasmPaths=PORTABLE_OCR_BASE;ort.env.wasm.numThreads=1;ort.env.wasm.proxy=false;
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
-    let buffer;
-    try{
-      const response=await fetch(PORTABLE_OCR_MODEL,{signal:controller.signal,cache:'force-cache'});
-      if(!response.ok)throw Error('模型下载失败（'+response.status+'）');
-      buffer=await response.arrayBuffer();
-    }catch(e){throw Error('高精度模型下载失败，请检查网络后重试；也可手动选择兼容识别。'+(e.name==='AbortError'?'下载超时。':''));}
-    finally{clearTimeout(timer);}
-    if(window.crypto?.subtle){
-      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buffer)),v=>v.toString(16).padStart(2,'0')).join('');
-      if(digest!=='6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884')throw Error('模型校验失败，请刷新后重试');
+    let buffer;const failures=[];
+    const sources=bundledOcr?[['本站',bundledOcr+'PP-OCRv6_rec_small.onnx'],['备用源',PORTABLE_OCR_MODEL]]:[['模型源',PORTABLE_OCR_MODEL]];
+    for(const [label,url] of sources){
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
+      try{
+        const response=await fetch(url,{signal:controller.signal,cache:'default'});
+        if(!response.ok)throw Error('HTTP '+response.status);
+        const data=await response.arrayBuffer();
+        if(data.byteLength!==21234383)throw Error('文件不完整（'+data.byteLength+' 字节）');
+        if(window.crypto?.subtle){
+          const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');
+          if(digest!=='6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884')throw Error('文件校验未通过');
+        }
+        buffer=data;break;
+      }catch(e){failures.push(label+'：'+(e.name==='AbortError'?'下载超时':e.message||'连接失败'));}
+      finally{clearTimeout(timer);}
     }
+    if(!buffer)throw Error('高精度模型未加载（'+failures.join('；')+'）。可直接重试，无需重新框选。');
     const characters=portableCharacters(buffer);
     let expired=false,timerInit;
     const creation=ort.InferenceSession.create(buffer,{executionProviders:['wasm'],graphOptimizationLevel:'all'}).then(session=>{if(expired){session.release();throw Error('初始化超时');}return session;});
@@ -4679,7 +4687,7 @@ function loadTesseract() {
   return new Promise(resolve => {
     const s = document.createElement('script');
     const timeout=setTimeout(()=>{s.remove();resolve(false);},20000);
-    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.src = bundledOcr?bundledOcr+'tesseract.min.js':'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
     s.onload = () => {clearTimeout(timeout);resolve(!!window.Tesseract);};
     s.onerror = () => {clearTimeout(timeout);resolve(false);};
     document.head.appendChild(s);
@@ -5078,10 +5086,11 @@ async function runOcr() {
       return;
     }
     status.textContent='正在加载兼容识别模型（首次约 13 MB，准确度较低）…';
-    if(!await loadTesseract())throw Error('OCR 库加载失败，请检查网络');
+    if(!await loadTesseract())throw Error('兼容识别引擎未加载，请重试；无需重新框选。');
     if(generation!==ocrGeneration)return;
     worker=await Tesseract.createWorker('chi_sim',1,{
-      langPath:'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main',gzip:false,cachePath:'ggd-full-best'
+      ...(bundledOcr?{workerPath:bundledOcr+'worker.min.js',corePath:bundledOcr+'tesseract-core-lstm.wasm.js',langPath:bundledOcr.slice(0,-1),gzip:true,workerBlobURL:false}:
+        {langPath:'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main',gzip:false}),cachePath:'ggd-full-best'
     },{load_system_dawg:'0',load_freq_dawg:'0'});
     if(generation!==ocrGeneration)return;
     ocrWorker=worker;
