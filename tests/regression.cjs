@@ -14,7 +14,7 @@ const inject=`window.TEST={
  reset(){stopMic(true);state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
- get history(){return history},get listening(){return wantListen},DEMO_CASES,nextDemo,correctSpeech,setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
+ get history(){return history},get listening(){return wantListen},DEMO_CASES,nextDemo,correctSpeech,parsePublicRoles,currentRoleClaims,setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
  saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,openRosterModal,applyRosterNames,parseRosterText,setPlayerCount,
  readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
@@ -26,6 +26,20 @@ const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}
 const research=fs.readFileSync(path.join(__dirname,'fixtures/话术与情景.md'),'utf8');
+test('公开名额按别名和数量核对，撤回认领与改口后重算，笔记不占位',()=>{
+  const pool=t.parsePublicRoles('Detective×2、静音鸭，鹈鹕\n自定义观察员');
+  assert.equal(pool.join(','),'侦探,侦探,静语者,鹈鹕,自定义观察员');
+  assert.throws(()=>t.parsePublicRoles('侦探×17'));assert.throws(()=>t.parsePublicRoles('侦探×0'));
+  t.state.settings.publicRoles=pool;t.saveRoleNote(t.state.players[4].id,'侦探');
+  say(1,'我是侦探');say(1,'我是侦探');say(2,'我是侦探');
+  const clash=()=>t.analysis.evidence.some(e=>e.type==='身份撞车'&&e.title.includes('侦探'));
+  assert(!clash());assert(elements.get('#poolBoard').innerHTML.includes('已认齐'));
+  say(3,'我是侦探');assert(clash());assert(elements.get('#poolBoard').innerHTML.includes('超出 1 席'));
+  say(2,'我不是侦探');assert(!clash());say(1,'我是工程师');assert(elements.get('#poolBoard').innerHTML.includes('还缺 1 席'));
+  say(4,'我是自定义观察员');assert(t.analysis.claims.some(c=>c.role==='自定义观察员'));
+  assert.equal(t.normalizeGame(t.state).settings.publicRoles.join(','),pool.join(','));
+  t.newGame();assert.equal(t.state.settings.publicRoles.length,0);assert.equal(t.history[0].settings.publicRoles.length,5);
+});
 test('单走分清自述、目击和路段，不从碰面或否认同行推断阵营',()=>{
   say(5,'这轮我单走');assert.equal(t.locationClaims().length,0);
   assert(t.analysis.claims.some(c=>c.type==='soloSelf'&&c.soloTime==='这轮'));

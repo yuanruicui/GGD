@@ -154,6 +154,9 @@ input,select,textarea{outline:none}
 .panel-sub{font-size:11px;color:var(--muted);white-space:nowrap}
 .panel-head .spacer{margin-left:auto}
 .panel-body{padding:14px}
+.pool-board{padding:10px 12px}.pool-board section+section{margin-top:10px}
+.pool-faction{display:inline-block;border-radius:5px;padding:2px 7px;font-size:.75rem}.pool-faction.goose{background:#60e7b4;color:#073326}.pool-faction.duck{background:#ff8794;color:#430c17}.pool-faction.neutral{background:#ffd75e;color:#3b2900}.pool-faction.other{background:#c9c5e2;color:#302945}
+.pool-row{border-bottom:1px solid var(--line);padding:5px 0;overflow-wrap:anywhere}.pool-row small{color:var(--muted)}.pool-claim{color:var(--accent);font-size:.8rem;text-decoration:underline}
 
 /* ========== 玩家席位 ========== */
 .roster-tools{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:12px 12px 10px;border-bottom:1px solid var(--line)}
@@ -912,7 +915,9 @@ summary{cursor:pointer}
         <div class="roster-note">拖动号码调整本轮发言顺序，编号和历史不变。点格子切换发言人；圆点切换存活。手机在「玩家」页拖动。</div>
         <div class="roster-note" id="orderStatus" role="status"></div>
       </div>
-      <div class="panel"><div class="panel-head"><span class="panel-title">职业声明档案</span><span class="panel-sub">自报 ≠ 已证实</span></div><div id="roleBoard" class="role-board"></div></div>
+      <div class="panel"><div class="panel-head"><span class="panel-title">本局公开职业</span><span class="spacer"></span><button class="btn sm" id="poolEdit">配置名额</button></div>
+        <div id="poolBoard" class="pool-board"></div>
+        <div class="panel-head"><span class="panel-title">职业声明档案</span><span class="panel-sub">自报 ≠ 已证实</span></div><div id="roleBoard" class="role-board"></div></div>
     </aside>
 
     <!-- 中：记录 -->
@@ -1044,7 +1049,7 @@ summary{cursor:pointer}
 <!-- 粘贴名单 -->
 <dialog id="reviewDialog" aria-labelledby="reviewTitle">
   <div class="modal-head"><h3 id="reviewTitle">对照地图</h3><button class="btn sm modal-close" id="closeReview" autofocus>返回发言流</button></div>
-  <details id="reviewRoster" class="map-note" hidden><summary>归档时的席位与职业笔记</summary><div id="reviewRosterText"></div></details>
+  <details id="reviewRoster" class="map-note" hidden><summary>归档席位、职业笔记与公开配置</summary><div id="reviewRosterText"></div></details>
   <div class="review-layout"><div id="reviewList" aria-label="点选要核对的发言"></div><details open class="review-map"><summary id="reviewMapTitle">地图</summary><div id="reviewBoard" class="map-board"></div><div id="reviewNotes" role="status"></div></details></div>
 </dialog>
 <dialog id="audioDialog" aria-labelledby="audioSettingsTitle">
@@ -1360,6 +1365,13 @@ summary{cursor:pointer}
   </div>
 </div>
 
+<div class="modal" id="poolModal" role="dialog" aria-modal="true" aria-labelledby="poolTitle"><div class="modal-box">
+  <div class="modal-head"><h3 id="poolTitle">配置本局公开职业</h3><button class="btn sm modal-close" data-close="poolModal">关闭</button></div>
+  <div class="modal-body field"><label for="poolInput">粘贴房主公开的职业，用逗号、顿号或换行隔开</label>
+    <textarea id="poolInput" maxlength="1500" placeholder="侦探、工程师×2、静音鸭、鹈鹕"></textarea>
+    <div class="tip">不写数量算 1 席；只填已公开的职业。留空保存即可清除。</div><div id="poolPreview" class="pool-board" aria-live="polite"></div></div>
+  <div class="modal-foot"><button class="btn" data-close="poolModal">取消</button><button class="btn primary" id="poolSave">保存本局配置</button></div>
+</div></div>
 <div class="modal" id="roleModal"><div class="modal-box">
   <div class="modal-head"><h3>职业标记</h3><button class="btn sm ghost" data-close="roleModal" style="margin-left:auto">关闭</button></div>
   <div class="modal-body">
@@ -1502,7 +1514,7 @@ function renderRoleReference() {
   $('#roleReference').innerHTML=rules.length?referenceCards(rules):esc(role?'本条目保留供笔记与检索；本批尚无可用的已核实能力卡。请以游戏当前版本和房间设置为准。':'选择职业可查看能力边界与来源。');
 }
 
-function roleNames(settings=state.settings) { return [...new Set([...ROLES,...settings.customRoles])]; }
+function roleNames(settings=state.settings) { return [...new Set([...ROLES,...settings.customRoles,...settings.publicRoles])]; }
 // 按词标音，避免“警长、占卜师、裁缝”等多音字被逐字转换错。
 const ROLE_PINYIN=Object.fromEntries(`
 鹅:e 鸭子:ya.zi 中立:zhong.li 加拿大鹅:jia.na.da.e 警长:jing.zhang 正义使者:zheng.yi.shi.zhe
@@ -1564,6 +1576,7 @@ function normalizeSettings(raw = {}) {
   s.asrProvider=['browser','doubao'].includes(raw.asrProvider)?raw.asrProvider:s.asrProvider;
   s.asrServer=typeof raw.asrServer==='string'?raw.asrServer.trim().slice(0,300):'';
   s.mapId = MAPS.some(m=>m.id===raw.mapId) ? raw.mapId : 'mallard';
+  if(Array.isArray(raw.publicRoles))s.publicRoles=raw.publicRoles.slice(0,16).filter(r=>typeof r==='string'&&r.trim()&&r.trim().length<=30).map(canonicalRole);
   s.customRoles = Array.isArray(raw.customRoles) ? [...new Set(raw.customRoles.filter(x=>typeof x==='string').map(x=>x.trim().slice(0,30)).filter(Boolean))].slice(0,80) : [];
   for(const m of MAPS) {
     const rows = raw.customLocations?.[m.id];
@@ -1628,7 +1641,7 @@ function defaultSettings() {
   return { autoAdvance: true, autoRoundCmd: false, silenceSec: 0, scene: '', sceneSet: false,
     audioSource: trackRecognitionSupported() ? 'enhanced' : 'browser', audioGain: 2,
     asrProvider:document.querySelector('meta[name="ggd-cloud-asr"]')?.content==='doubao'?'doubao':'browser',asrServer:'',
-    mapId: 'mallard', customLocations: {}, customRoles: [] };
+    mapId: 'mallard', customLocations: {}, customRoles: [], publicRoles: [] };
 }
 function defaultState() {
   return {
@@ -3203,7 +3216,9 @@ function analyzeAll() {
   });
   roleClaimers.forEach((map, role) => {
     const paired=['恋人','决斗呆呆鸟'].includes(role);
-    if (map.size <= (paired?2:1)) return;
+    const quota=state.settings.publicRoles.filter(r=>r===role).length;
+    if(quota)map=new Map([...currentRoleClaims(claims,state.settings.publicRoles)].filter(([,c])=>c.role===role));
+    if (map.size <= (quota||(paired?2:1))) return;
     const ids = [...map.keys()];
     ids.forEach(pid => {
       const others = ids.filter(x => x !== pid).map(nameOf);
@@ -3213,8 +3228,8 @@ function analyzeAll() {
       key: `roleclash:${role}`,
       type: '身份撞车',
       severity: 'high',
-      title: `${paired?'超过两人':'多人'}声称同一身份「${role}」`,
-      detail: `${ids.map(nameOf).join('、')} 都声称自己是${role}。${paired?'该职业通常成对出现，两人同报本身不冲突。':''}请核对房间模式和职业数量设置，不能仅凭撞身份确定谁在说谎。`,
+      title: quota?`「${role}」公开 ${quota} 席，${map.size} 人自报`:`${paired?'超过两人':'多人'}声称同一身份「${role}」`,
+      detail: `${ids.map(nameOf).join('、')} 都声称自己是${role}。${quota?'认领超过填写的公开名额，请核对是否还有未公开名额。':paired?'该职业通常成对出现，两人同报本身不冲突。':''}不能仅凭撞身份确定谁在说谎。`,
       playerIds: ids,
       quotes: ids.map(id => quote(map.get(id))),
       meeting: Math.max(...ids.map(id => map.get(id).meeting))
@@ -3585,7 +3600,43 @@ function renderPlayers() {
   }).join('');
 }
 
+function parsePublicRoles(text){
+  const roles=[];
+  for(const token of text.split(/[,，、;；\n/]+/).map(s=>s.trim()).filter(Boolean)){
+    const m=token.match(/^(.+?)\s*(?:[×*xX]\s*(\d+))?$/u);
+    const role=canonicalRole(m?.[1]||''),n=m?.[2]?Number(m[2]):1;
+    if(!role||role.length>30||/[×*]/.test(role)||!Number.isInteger(n)||n<1||roles.length+n>16)throw Error('请检查职业和数量：例如「工程师×2」，全局最多 16 席。');
+    roles.push(...Array(n).fill(role));
+  }
+  return roles;
+}
+function currentRoleClaims(claims,pool){
+  const current=new Map();
+  for(const c of claims){
+    if(c.type==='role'&&(!GENERIC_ROLES.includes(c.role)||pool.includes(c.role)))current.set(c.speakerId,c);
+    if(c.type==='roleDeny'&&current.get(c.speakerId)?.role===c.role)current.delete(c.speakerId);
+  }
+  return current;
+}
+function poolMarkup(pool,claims,players,links=false){
+  if(!pool.length)return '<p class="map-note">尚未填写。按房主公布的名单配置后，可查看谁认领、还缺几席。</p>';
+  const groups=[['鹅阵营','goose'],['鸭阵营','duck'],['中立阵营','neutral'],['模式专属 / 未分类','other']];
+  const counts=new Map(),current=[...currentRoleClaims(claims,pool).values()];
+  for(const role of pool)counts.set(role,(counts.get(role)||0)+1);
+  const rows=groups.map(()=>[]);
+  for(const [role,n] of counts){
+    const group=ROLE_GROUPS.slice(0,3).findIndex(([,names])=>names.includes(role));
+    const people=current.filter(c=>c.role===role),diff=people.length-n;
+    const seats=people.map(c=>{const p=players.find(p=>p.id===c.speakerId);if(!p)return '';
+      const label=esc(p.seat+'号 '+p.name+(p.alive?'':'（出局）'));
+      return links?`<button class="pool-claim" data-pool-goto="${esc(c.speechId)}">${label} ↗</button>`:label;
+    }).join(' · ');
+    rows[group<0?3:group].push(`<div class="pool-row"><b>${esc(role)}</b> ×${n} <small>${diff>0?'超出 '+diff+' 席':!people.length?'无人认领':diff<0?'还缺 '+(-diff)+' 席':'已认齐'}</small>${seats?`<div>${seats}</div>`:''}</div>`);
+  }
+  return rows.map((g,i)=>g.length?`<section><b class="pool-faction ${groups[i][1]}">${groups[i][0]}</b>${g.join('')}</section>`:'').join('');
+}
 function renderRoles() {
+  $('#poolBoard').innerHTML=poolMarkup(state.settings.publicRoles,analysis.claims,state.players,true);
   $('#roleBoard').innerHTML=state.players.map(p=>{
     const claims=analysis.claims.filter(c=>c.speakerId===p.id && ['role','roleDeny'].includes(c.type));
     const notes=state.roleNotes.filter(n=>n.playerId===p.id);
@@ -3739,6 +3790,7 @@ function showReview(game,claims,first,archive=null){
     const notes=game.roleNotes.filter(n=>n.playerId===p.id);
     return `<div>${p.seat}号 ${esc(p.name)} · ${p.alive?'存活':'出局'}${notes.map(n=>` · 第 ${n.meeting} 轮标记：${esc(n.role)}`).join('')}</div>`;
   }).join(''):'';
+  if(archive&&game.settings.publicRoles.length)$('#reviewRosterText').innerHTML+='<b>本局公开职业与认领</b>'+poolMarkup(game.settings.publicRoles,claims,game.players);
   $('#reviewList').innerHTML=rows.slice().reverse().map(s=>{const p=person(s.playerId);
     return `<button class="review-item" data-review="${esc(s.id)}"><small>第 ${s.meeting} 轮 · ${p?esc(p.seat+'号 '+p.name):'待归属'} · ${fmtTime(s.ts)}${s.originalText?' · 已校正':''}</small>${esc(s.text)}${(solos.get(s.id)||[]).map(t=>`<small>${esc(t)}</small>`).join('')}${s.soloNoteId?`<small>我的笔记：${esc(person(s.soloNoteId)?.seat)}号单走</small>`:''}${s.originalText?`<small>原文：${esc(s.originalText)}</small>`:''}</button>`;
   }).join('')||(archive?'<p class="map-note">这局没有保存发言原文，可查看归档时的职业笔记。</p>':'<p class="map-note">还没有发言。记录第一条后，就可以在这里对照地图。</p>');
@@ -4289,6 +4341,7 @@ function clearDemoTimers() {
 }
 
 function setupDemo(scene=DEMO_CASES[0]) {
+  state.settings.publicRoles=scene.map==='mothergoose'?['工程师','剑士']:[];
   state.turnOrder=[];$('#turnInput').value='';
   mapCursor=null;mapRound='current';mapPlayer='';mapSource='all';mapZoom=1;
   state.players = DEMO_NAMES.map((name, i) => ({
@@ -4312,7 +4365,7 @@ function setupDemo(scene=DEMO_CASES[0]) {
 
 function startDemo(scene) {
   const sample=state.players.length>0&&state.players.every(p=>p.id.startsWith('demo_'));
-  const hasRecords=(!sample&&state.players.some(p=>p.name.trim()))||state.roleNotes.length||state.speeches.some(s=>!sample||s.source!=='demo');
+  const hasRecords=(!sample&&(state.players.some(p=>p.name.trim())||state.settings.publicRoles.length))||state.roleNotes.length||state.speeches.some(s=>!sample||s.source!=='demo');
   if (hasRecords && !confirm('演示会替换当前名单、发言和职业笔记，继续？')) return;
   stopMic(true);
   clearDemoTimers();
@@ -4387,7 +4440,7 @@ function persistHistory(next) {
 }
 
 function archiveGame() {
-  if (!state.speeches.length && !state.roleNotes.length) return true;
+  if (!state.speeches.length && !state.roleNotes.length && !state.settings.publicRoles.length) return true;
   if (state.players.some(p => String(p.id).startsWith('demo_'))) return true;
   const top = (analysis.ranked || [])
     .filter(x => x.score > 0)
@@ -4429,7 +4482,7 @@ function renderHistory() {
         </div>
         <div class="hi-sus">嫌疑 Top：${top}</div>
         <div class="hi-actions">
-          ${rec.speeches?.length||rec.roleNotes?.length?`<button class="btn sm" data-review-history="${rec.id}">只读复盘</button> <button class="btn sm ghost" data-export-history="${rec.id}">导出这一局</button>`:'<span class="panel-sub">仅存摘要，未保存发言全文</span>'}
+          ${rec.speeches?.length||rec.roleNotes?.length||rec.settings?.publicRoles?.length?`<button class="btn sm" data-review-history="${rec.id}">只读复盘</button> <button class="btn sm ghost" data-export-history="${rec.id}">导出这一局</button>`:'<span class="panel-sub">仅存摘要，未保存发言全文</span>'}
           <button class="btn sm ghost" data-del-history="${rec.id}">删除</button>
         </div>
       </div>
@@ -4466,7 +4519,7 @@ function exportHistory() {
 }
 
 function exportCurrentGame() {
-  if (!state.speeches.length && !state.meetingActive && !state.roleNotes.length) {
+  if (!state.speeches.length && !state.meetingActive && !state.roleNotes.length && !state.settings.publicRoles.length) {
     toast('当前没有可导出的对局', 'warn');
     return;
   }
@@ -4530,7 +4583,7 @@ async function importCurrentGame(file) {
 
 function newGame() {
   const isDemo = state.players.some(p => String(p.id).startsWith('demo_'));
-  if (state.speeches.length || state.roleNotes.length) {
+  if (state.speeches.length || state.roleNotes.length || state.settings.publicRoles.length) {
     const ok = confirm(isDemo ? '演示记录不会保存，确定开始新一局？' : '结束本局并归档到对局记录？');
     if (!ok) return;
   }
@@ -4545,6 +4598,7 @@ function newGame() {
   stopDemo();
   state.speeches = [];
   state.roleNotes = [];
+  state.settings.publicRoles=[];
   state.meeting = 1;
   state.meetingActive = false;
   state.everStarted = false;
@@ -5300,6 +5354,23 @@ function bindEvents() {
     save();renderAll();toast('地点已保存，历史发言已重新解析','success');
   });
   $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';$('#rolePreset').value=canonicalRole($('#roleInput').value);resetRoleSearch();renderRoleReference();});
+  const previewPool=()=>{
+    try{
+      const roles=parsePublicRoles($('#poolInput').value);
+      $('#poolPreview').innerHTML=roles.length?poolMarkup(roles,analysis.claims,state.players):'未填写公开名额。';
+      $('#poolSave').disabled=false;return roles;
+    }catch(e){$('#poolPreview').textContent=e.message;$('#poolSave').disabled=true;return null;}
+  };
+  $('#poolEdit').addEventListener('click',()=>{
+    const pool=state.settings.publicRoles;
+    $('#poolInput').value=[...new Set(pool)].map(r=>{const n=pool.filter(x=>x===r).length;return n===1?r:r+'×'+n;}).join('、');
+    previewPool();openModal('poolModal');$('#poolInput').focus();
+  });
+  $('#poolInput').addEventListener('input',previewPool);
+  $('#poolSave').addEventListener('click',()=>{const roles=previewPool();if(!roles)return;
+    state.settings.publicRoles=roles;save();renderAll();closeModal('poolModal');$('#poolEdit').focus();
+  });
+  $('#poolBoard').addEventListener('click',e=>{const b=e.target.closest('[data-pool-goto]');if(b)focusSpeech(b.dataset.poolGoto);});
   $('#roleSearch').addEventListener('input',renderRoleSearch);
   const pickRole=r=>{$('#roleInput').value=r;$('#rolePreset').value=r;resetRoleSearch();renderRoleReference();$('#saveRoleBtn').focus();};
   $('#roleSearchResults').addEventListener('click',e=>{const b=e.target.closest('[data-role-result]');if(b)pickRole(b.dataset.roleResult);});
