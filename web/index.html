@@ -536,7 +536,10 @@ input,select,textarea{outline:none}
 .field textarea:focus,.field input:focus,.field select:focus{border-color:rgba(94,234,212,.45)}
 .field .tip{font-size:10px;color:var(--muted);margin-top:4px;line-height:1.5}
 #roleSearchResults,#poolSuggestions{display:flex;flex-wrap:wrap;gap:6px;max-height:12rem;overflow:auto}
-#roleSearchResults:not(:empty),#roleBrowse{margin-top:6px}
+#roleSearchResults:not(:empty){margin-top:6px}
+.role-picker{display:flex;align-items:center;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface-2)}.role-picker:focus-within{border-color:var(--accent)}
+.field .role-picker input{flex:1;min-width:0;border:0;background:transparent}.role-picker button{padding:0 14px;min-height:42px;color:var(--text-2)}
+#roleSearchResults section{width:100%}#roleSearchResults section b{display:block;color:var(--muted);font-size:.75rem;margin-bottom:3px}#roleSearchResults section button{margin:2px}
 #roleSearchResults .btn{white-space:normal;overflow-wrap:anywhere}
 .field-row{display:flex;gap:10px}
 .field-row .field{flex:1}
@@ -1386,11 +1389,9 @@ summary{cursor:pointer}
   <div class="modal-head"><h3>职业标记</h3><button class="btn sm ghost" data-close="roleModal" style="margin-left:auto">关闭</button></div>
   <div class="modal-body">
     <div class="field"><label for="rolePlayer">玩家</label><select id="rolePlayer"></select></div>
-    <div class="field"><label for="roleSearch">查找职业</label><input id="roleSearch" type="text" autocomplete="off" placeholder="输入汉字、拼音或英文，如：警 / jnd" aria-controls="roleSearchResults"><div class="tip" id="roleSearchStatus" role="status"></div><div id="roleSearchResults"></div>
-      <div id="roleBrowse"><label for="rolePreset">全部职业 · 按阵营</label><select id="rolePreset" aria-describedby="roleCatalogHint"></select></div>
-      <div class="tip" id="roleCatalogHint">本局启用职业以房间设置为准。</div></div>
-    <div class="field"><label for="roleInput">手动笔记（不会冒充玩家自报）</label><input type="text" class="role-note-input" id="roleInput" list="roleOptions" maxlength="30" placeholder="选择职业，或输入国际服新职业"><datalist id="roleOptions"></datalist></div>
-    <p class="map-note">中英文职业名自动归一；自报身份随发言自动标记。手动标记单独保存，留空可清除该玩家笔记。</p>
+    <div class="field"><label for="roleInput">职业标记</label><div class="role-picker"><input type="text" id="roleInput" autocomplete="off" maxlength="30" placeholder="输入职业名、拼音或英文，如：加 / jnd" aria-controls="roleSearchResults"><button type="button" id="roleBrowse" aria-label="按阵营浏览全部职业" aria-controls="roleSearchResults" aria-expanded="false">▾</button></div>
+      <div class="tip" id="roleSearchStatus" role="status"></div><div id="roleSearchResults"></div>
+      <div class="tip">这是你的笔记，不算玩家自报。可以自定义名称，留空保存即可清除。</div></div>
     <div class="map-note" id="roleReference" aria-live="polite"></div>
     <button class="btn primary" id="saveRoleBtn">保存职业笔记</button>
   </div>
@@ -1555,14 +1556,17 @@ function searchRoles(query) {
       || (ROLE_ALIASES[name]||[]).some(alias=>norm(alias).includes(q));
   });
 }
-function renderRoleSearch() {
-  const query=$('#roleSearch').value.trim(),results=query?searchRoles(query):[];
-  $('#roleBrowse').hidden=!!query;
-  $('#roleSearchStatus').textContent=!query?'':results.length?`找到 ${results.length} 个职业，点选后可保存。`:'没有匹配职业，可换个词或在下方填写自定义名称。';
-  $('#roleSearchResults').innerHTML=results.map(r=>`<button type="button" class="btn sm" data-role-result="${esc(r)}">${esc(r)}</button>`).join('');
-}
-function resetRoleSearch() {
-  $('#roleSearch').value='';renderRoleSearch();
+function renderRoleSearch(mode='search') {
+  const query=$('#roleInput').value.trim(),all=mode==='all'||(mode==='search'&&!query);
+  const results=mode==='closed'?[]:all?roleNames():searchRoles(query);
+  const button=r=>`<button type="button" class="btn sm" data-role-result="${esc(r)}">${esc(r)}</button>`;
+  const wrap=$('#roleSearchResults');
+  if(all){
+    const grouped=new Set(ROLE_GROUPS.flatMap(g=>g[1]));
+    wrap.innerHTML=[...ROLE_GROUPS,['自定义',results.filter(r=>!grouped.has(r))]].filter(([,r])=>r.length).map(([name,roles])=>`<section><b>${esc(name)}</b>${roles.map(button).join('')}</section>`).join('');
+  }else wrap.innerHTML=results.map(button).join('');
+  $('#roleBrowse').setAttribute?.('aria-expanded',String(all));
+  $('#roleSearchStatus').textContent=mode==='closed'||all?'':results.length?`找到 ${results.length} 个职业，点选后保存。`:'没有匹配职业，可直接保存为自定义名称。';
 }
 function canonicalRole(value) {
   const v = String(value).trim();
@@ -3668,12 +3672,7 @@ function openRoleModal(id) {
   $('#rolePlayer').innerHTML=state.players.map(p=>`<option value="${p.id}">${esc(displayName(p))}${p.name?' · '+p.seat+'号':''}</option>`).join('');
   $('#rolePlayer').value=id;
   $('#roleInput').value=state.roleNotes.find(n=>n.playerId===id)?.role||'';
-  $('#roleOptions').innerHTML=roleNames().map(r=>`<option value="${esc(r)}">${esc((ROLE_ALIASES[r]||[]).join(' / '))}</option>`).join('');
-  const grouped=new Set(ROLE_GROUPS.flatMap(g=>g[1]));
-  const groups=[...ROLE_GROUPS,['其他 / 自定义',roleNames().filter(r=>!grouped.has(r))]];
-  $('#rolePreset').innerHTML='<option value="">选择职业 / 清除标记</option>'+groups.filter(g=>g[1].length).map(([label,roles])=>`<optgroup label="${esc(label)}">${roles.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</optgroup>`).join('');
-  $('#rolePreset').value=canonicalRole($('#roleInput').value);
-  resetRoleSearch();
+  renderRoleSearch('closed');
   renderRoleReference();
   openModal('roleModal');
 }
@@ -5368,7 +5367,7 @@ function bindEvents() {
     state.settings.customLocations[state.settings.mapId]=locations;
     save();renderAll();toast('地点已保存，历史发言已重新解析','success');
   });
-  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';$('#rolePreset').value=canonicalRole($('#roleInput').value);resetRoleSearch();renderRoleReference();});
+  $('#rolePlayer').addEventListener('change',e=>{$('#roleInput').value=state.roleNotes.find(n=>n.playerId===e.target.value)?.role||'';renderRoleSearch('closed');renderRoleReference();});
   const previewPool=()=>{
     try{
       const roles=parsePublicRoles($('#poolInput').value);
@@ -5418,15 +5417,14 @@ function bindEvents() {
     state.settings.publicRoles=roles;save();renderAll();closeModal('poolModal');$('#poolEdit').focus();
   });
   $('#poolBoard').addEventListener('click',e=>{const b=e.target.closest('[data-pool-goto]');if(b)focusSpeech(b.dataset.poolGoto);});
-  $('#roleSearch').addEventListener('input',renderRoleSearch);
-  const pickRole=r=>{$('#roleInput').value=r;$('#rolePreset').value=r;resetRoleSearch();renderRoleReference();$('#saveRoleBtn').focus();};
+  $('#roleBrowse').addEventListener('click',()=>renderRoleSearch($('#roleBrowse').getAttribute('aria-expanded')==='true'?'closed':'all'));
+  const pickRole=r=>{$('#roleInput').value=r;renderRoleSearch('closed');renderRoleReference();$('#saveRoleBtn').focus();};
   $('#roleSearchResults').addEventListener('click',e=>{const b=e.target.closest('[data-role-result]');if(b)pickRole(b.dataset.roleResult);});
-  $('#roleSearch').addEventListener('keydown',e=>{
+  $('#roleInput').addEventListener('keydown',e=>{
     if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
     const matches=$$('#roleSearchResults [data-role-result]');if(matches.length===1){e.preventDefault();pickRole(matches[0].dataset.roleResult);}
   });
-  $('#rolePreset').addEventListener('change',e=>{$('#roleInput').value=e.target.value;renderRoleReference();});
-  $('#roleInput').addEventListener('input',e=>{$('#rolePreset').value=canonicalRole(e.target.value);renderRoleReference();});
+  $('#roleInput').addEventListener('input',()=>{renderRoleSearch();renderRoleReference();});
   $('#saveRoleBtn').addEventListener('click',()=>{
     if(saveRoleNote($('#rolePlayer').value,$('#roleInput').value))closeModal('roleModal');
   });

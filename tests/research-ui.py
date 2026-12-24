@@ -40,8 +40,10 @@ async def main():
             assert await page.evaluate('GGD.state.settings.publicRoles')==['加拿大鹅','工程师','工程师']
             await tab('players')
             await page.locator('[data-role-player]').first.click()
-            assert await page.locator('#rolePreset option').count() == 84
-            search = page.locator('#roleSearch')
+            assert await page.locator('#roleModal input[type=text]').count() == 1
+            await page.locator('#roleBrowse').click()
+            assert await page.locator('#roleSearchResults button').count() == 83
+            search = page.locator('#roleInput')
             results = page.locator('#roleSearchResults button')
             await search.fill('jnd')
             assert await results.all_text_contents() == ['加拿大鹅']
@@ -50,16 +52,17 @@ async def main():
             await search.fill('不存在的名称')
             assert await results.count() == 0
             assert '没有匹配' in await page.locator('#roleSearchStatus').inner_text()
-            assert await page.locator('#roleInput').input_value() == '加拿大鹅'
+            assert await search.input_value() == '不存在的名称'
             await search.fill('警')
             assert await results.all_text_contents() == ['警长']
             await results.click()
             assert await page.locator('#roleInput').input_value() == '警长'
-            assert await page.locator('#rolePreset').is_visible()
-            await page.locator('#rolePreset').select_option('剑士')
+            await page.locator('#roleBrowse').click()
+            await results.filter(has_text='剑士').click()
             assert '首次触碰' in await page.locator('#roleReference').inner_text()
             assert '1840944183774560' in await page.locator('#roleReference a').get_attribute('href')
-            await page.locator('#rolePreset').select_option('观察手')
+            await page.locator('#roleBrowse').click()
+            await results.filter(has_text='观察手').click()
             assert '待' in await page.locator('#roleReference').inner_text()
             await page.locator('#roleInput').fill('Wereduck')
             assert 'Trick or Treat' in await page.locator('#roleReference').inner_text()

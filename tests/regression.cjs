@@ -14,7 +14,7 @@ const inject=`window.TEST={
  reset(){stopMic(true);state=defaultState();state.players=buildPlayers(8);state.activeSpeakerId=state.players[0].id;state.settings.scene='pc';mapRound='current';mapPlayer='';mapSource='all';mapCursor=null;history=[];analysis=emptyAnalysis();selfProfile={name:'',seat:0,included:false};ocrRawResults=null;ocrPreviewRows=[];ocrRosterError='';renderAll();},
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
- get history(){return history},get listening(){return wantListen},DEMO_CASES,nextDemo,correctSpeech,parsePublicRoles,currentRoleClaims,setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
+ get history(){return history},get listening(){return wantListen},DEMO_CASES,nextDemo,correctSpeech,parsePublicRoles,currentRoleClaims,renderRoleSearch,setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
  saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,openRosterModal,applyRosterNames,parseRosterText,setPlayerCount,
  readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
@@ -236,7 +236,7 @@ test('手动职业清空、别名、自定义、刷新恢复及转义',()=>{
 });
 test('职业池按阵营列出并保留模式、自定义与英文别名',()=>{
   t.state.settings.customRoles=['自定义身份'];t.openRoleModal(t.state.players[0].id);
-  const options=elements.get('#rolePreset').innerHTML;
+  t.renderRoleSearch('all');const options=elements.get('#roleSearchResults').innerHTML;
   for(const name of ['鹅阵营','鸭阵营','中立阵营','腐化模式','自定义身份','巫医','寄生虫','剑士'])assert(options.includes(name),name);
   for(const [alias,role] of [['灵媒','通灵'],['静音鸭','静语者'],['食尸鸭','食鸟鸭'],['大嘴','鹈鹕'],['Witch Doctor','巫医'],['Carrier','携带者'],['Swordsman','剑士'],['Clown','小丑'],['Dodo','呆呆鸟']])assert.equal(t.canonicalRole(alias),role);
   assert.notEqual(t.canonicalRole('小丑'),t.canonicalRole('呆呆'));assert.notEqual(t.canonicalRole('验尸官'),t.canonicalRole('殡仪员'));
