@@ -458,8 +458,8 @@ test('自定义职业与地点使用对象同名键不崩溃',()=>{
   say(1,'我是constructor，我在测试房间');
   assert(t.analysis.claims.some(c=>c.role==='constructor'));assert(t.locationClaims().some(c=>c.loc==='constructor'));
 });
-test('七张底图有房间轮廓，锚点与多边形坐标位于画布内',()=>{
-  const plans=ctx.GGD_FLOORPLANS;assert.equal(Object.keys(plans).length,7);
+test('十张底图的报点锚点与标记范围位于画布内',()=>{
+  const plans=ctx.GGD_FLOORPLANS;assert.equal(Object.keys(plans).length,10);
   for(const plan of Object.values(plans))for(const r of plan.rooms){
     assert(r.x>0&&r.x<plan.width&&r.y>0&&r.y<plan.height,r.name);
     const points=r.points.split(' ').map(s=>s.split(',').map(Number));assert(points.length>=3);
@@ -490,7 +490,7 @@ test('回放没有未来位置，目击与自报分别保留',()=>{
   assert(t.renderFloorplan(tr).includes('floor-pin witness'));
 });
 test('未覆盖地图保留口述，没有虚构底图',()=>{
-  t.setMap('sands');say(1,'我在神秘房间');const tr=t.mapTracking(t.locationClaims());
+  t.setMap('upstairs');say(1,'我在神秘房间');const tr=t.mapTracking(t.locationClaims());
   assert.equal(tr.latest.length,1);assert(!tr.roomFor(tr.latest[0]));assert(!t.renderFloorplan(tr).includes('<svg'));
 });
 test('多人同房间聚合标记，展开后所有原话仍可追溯',()=>{

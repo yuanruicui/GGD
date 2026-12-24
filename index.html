@@ -264,6 +264,9 @@ input,select,textarea{outline:none}
 .rec-line .who{color:var(--accent);font-weight:600}
 .rec-status{font-size:.8125rem;color:var(--muted);line-height:1.65;white-space:normal;overflow-wrap:anywhere}
 .rec-status.err{color:var(--warn)}
+.rec-head:has(.rec-status.err) .rec-info{display:contents}
+.rec-head:has(.rec-status.err) .rec-line{flex:1 1 auto}
+.rec-head .rec-status.err{order:5;flex:0 0 100%}
 .rec-status.rec{color:var(--danger)}
 .rec-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .switch{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);cursor:pointer;white-space:nowrap;user-select:none}
@@ -540,12 +543,18 @@ input,select,textarea{outline:none}
 .ocr-self-settings .field-row{margin-bottom:8px}
 .ocr-me{color:var(--accent);font-family:inherit;font-size:10px;display:block}
 .ocr-self-source{font-size:12px;color:var(--accent)}
-.audio-options{margin:16px 0;padding:16px 0;border-block:1px solid var(--line);color:var(--text-2);font-size:.8125rem}
-.audio-options h2{font-size:.875rem;font-weight:650;margin-bottom:12px;color:var(--text)}
+#audioDialog{margin:auto;padding:0;color:var(--text);background:var(--surface);border:1px solid var(--line-strong);border-radius:14px;width:min(560px,calc(100% - 32px));max-height:85dvh;overflow:hidden}
+#audioDialog[open]{display:flex;flex-direction:column}
+#audioDialog::backdrop{background:rgba(0,0,0,.55)}
+#audioDialog .modal-head{flex:none;justify-content:space-between}
+.audio-options{min-height:0;overscroll-behavior:contain;color:var(--text-2);font-size:.8125rem}
+.turn-options{margin-top:16px;padding:12px 0 0;border:0;border-top:1px solid var(--line)}
+.turn-options legend{font-weight:650;padding-right:8px}.turn-options .switch{display:inline-flex;margin:0 14px 5px 0}
+@media(max-width:700px){#audioDialog{margin:auto 0 0;width:100%;max-width:none;max-height:88dvh;border-radius:16px 16px 0 0}.audio-options .audio-grid{grid-template-columns:1fr}}
 .audio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .audio-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .audio-options label{color:var(--text-2);font-weight:500}
-.audio-options select,.audio-options input:not([type=range]){width:100%;min-width:0;min-height:42px;background:var(--surface-2);padding:9px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:.875rem}
+.audio-options select,.audio-field input:not([type=range]){width:100%;min-width:0;min-height:42px;background:var(--surface-2);padding:9px 10px;border:1px solid var(--line-strong);border-radius:8px;font-size:.875rem}
 .audio-options input[type=range]{width:100%;min-height:32px;accent-color:var(--accent)}
 .audio-options .tip{font-size:.8125rem;line-height:1.65;color:var(--muted);overflow-wrap:anywhere;margin-top:8px}
 .audio-options summary{cursor:pointer;min-height:36px;padding:7px 0;color:var(--text-2)}
@@ -801,14 +810,14 @@ summary{cursor:pointer}
 @media(hover:none){.s-tools{opacity:1}}
 @media(max-width:860px),(pointer:coarse) and (max-width:1100px){
   .audio-grid{grid-template-columns:1fr}
-  .audio-options select,.audio-options input:not([type=range]){font-size:1rem;min-height:44px}
+  .audio-options select,.audio-field input:not([type=range]){font-size:1rem;min-height:44px}
   .audio-options summary,.audio-options input[type=range]{min-height:44px}
   .btn,.btn.sm,.topbar-actions .btn,.rec-mobile-nav .btn,.manual-row .btn,.speaker-chip,.map-pin,.role-marker,.mini-select,.count-row select{min-width:44px;min-height:44px}
   summary{min-height:44px;align-content:center}
   .icon-btn,.p-status,.p-seat,.evidence-filter button{min-width:44px;min-height:44px}
   .switch{min-height:44px}
   .rec-actions{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
-  .rec-actions .switch{grid-column:span 3}.rec-actions .btn{grid-column:span 2}
+  .rec-actions{grid-template-columns:repeat(4,minmax(0,1fr))}.rec-actions .btn{padding-inline:3px}
   .s-meta{flex-wrap:wrap;row-gap:4px}.s-tools{width:100%;margin-left:0}
   .topbar{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
   .app{padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right))}
@@ -890,8 +899,7 @@ summary{cursor:pointer}
             <div class="rec-status" id="recStatus" role="status" aria-live="polite">待机 · 点击开始后自动转写</div>
           </div>
           <div class="rec-actions">
-            <label class="switch"><input type="checkbox" id="autoAdvance" checked><span>过麦切人</span></label>
-            <label class="switch"><input type="checkbox" id="autoRoundCmd"><span>开轮口令</span></label>
+            <button class="btn sm" id="audioSettingsBtn" aria-haspopup="dialog" aria-controls="audioDialog">录音设置</button>
             <button class="btn sm ghost" id="undoBtn">撤回</button>
             <button class="btn sm ghost" id="demoBtn">演示一局</button>
             <button class="btn sm ghost mobile-only" id="sceneBtnMobile">场景</button>
@@ -906,55 +914,7 @@ summary{cursor:pointer}
           <input id="manualInput" autocomplete="off" aria-label="手动补录发言" placeholder="手动补录：输入发言，回车记到当前发言人">
           <button class="btn" id="importBtn">整段粘贴</button>
         </div>
-        <section class="audio-options" aria-labelledby="audioSettingsTitle">
-          <h2 id="audioSettingsTitle">录音设置</h2>
-          <div class="audio-grid">
-            <div class="audio-field"><label for="asrProvider">识别引擎</label>
-              <select id="asrProvider"><option value="doubao">豆包云端 · 整句二次识别</option><option value="browser">浏览器识别</option></select>
-            </div>
-            <div class="audio-field"><label for="audioSource">声音来源</label>
-              <select id="audioSource" aria-describedby="audioHelp">
-                <option value="enhanced">增强麦克风 / 虚拟音频输入</option>
-                <option value="shared">电脑内部声音 / GGD（戴耳机可用）</option>
-                <option value="browser">兼容模式：浏览器默认麦克风</option>
-              </select>
-            </div>
-          </div>
-          <div class="tip" id="audioHelp"></div>
-          <div id="cloudSettings">
-            <div class="audio-field"><label for="asrAuthMode">识别额度来源</label>
-              <select id="asrAuthMode"><option value="shared">使用网站服务（访问口令）</option><option value="personal">使用自己的豆包 API Key</option></select>
-            </div>
-            <div id="asrSharedSettings">
-              <div class="audio-field"><label for="asrPassword">服务访问口令</label>
-              <input id="asrPassword" type="password" autocomplete="off" placeholder="输入维护者提供的口令" aria-describedby="passwordHelp">
-              </div>
-              <div class="tip" id="passwordHelp">非豆包密钥，仅本页使用。开麦会上传声音及本局热词至豆包，停止时等待末句校正。</div>
-            </div>
-            <div id="asrPersonalSettings" hidden>
-              <div class="audio-field"><label for="asrApiKey">个人语音识别 API Key</label>
-                <input id="asrApiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="输入火山引擎语音服务 API Key" aria-describedby="apiKeyHelp">
-              </div>
-              <div class="audio-field"><label for="asrResourceId">已开通的识别服务</label>
-                <select id="asrResourceId"><option value="volc.seedasr.sauc.duration">豆包流式语音识别 2.0 · 小时版</option><option value="volc.bigasr.sauc.duration">豆包流式语音识别 1.0 · 小时版</option></select>
-              </div>
-              <div class="tip" id="apiKeyHelp">使用你的语音识别额度，无需网站口令。需开通火山引擎语音识别服务，不是方舟聊天模型的 Key。密钥仅在当前页暂存，刷新清空，不进入对局存档或导出。开麦时密钥、声音及热词经下方服务地址转发至豆包；在线使用通过 HTTPS 加密，请仅使用你信任的后端。</div>
-              <button class="btn sm" id="clearAsrApiKey" type="button">清空个人密钥</button>
-            </div>
-            <details class="audio-advanced"><summary>自定义服务地址</summary>
-              <div class="audio-field"><label for="asrServer">云端服务地址（留空使用本站）</label>
-                <input id="asrServer" type="url" placeholder="https://你的识别服务域名" autocomplete="off" spellcheck="false">
-              </div>
-              <div class="tip">留空由本站后端转发；自定义后端需支持所选凭据方式。个人模式会将你的密钥发送给该后端。</div>
-            </details>
-            <div class="tip" id="cloudLevel" role="status">输入音量：未开启</div>
-          </div>
-          <details class="audio-advanced"><summary>轻声增强</summary>
-            <label for="audioGain">输入增益 <output id="audioGainLabel" for="audioGain">2×</output></label>
-            <input id="audioGain" type="range" min="1" max="6" step="0.5" value="2" aria-label="轻声增益">
-          </details>
           <div class="tip" id="sharedAudioControls" hidden><span id="sharedAudioStatus" role="status"></span> <button class="btn sm" id="releaseSharedAudio">结束共享</button></div>
-        </section>
         <div class="rec-mobile-nav">
           <button class="btn sm" id="mobilePrevBtn">‹ 上一位</button>
           <button class="btn sm" id="mobileNextBtn">下一位 ›</button>
@@ -966,10 +926,6 @@ summary{cursor:pointer}
           <small>临时换人可点席位，或说「我是5号」。已记发言不变。</small>
         </details>
         <div class="scene-hint" id="sceneHint"></div>
-        <div class="intel-controls" style="padding:8px 0">
-          <label>转写停顿切人<select id="silenceSec"><option value="0">关闭（推荐用「过麦」）</option><option value="4">4 秒</option><option value="6">6 秒</option><option value="8">8 秒</option></select></label>
-          <span class="panel-sub" style="white-space:normal;flex:2">同一人可连续说多句；句尾说「过麦」才换人。停顿依据转写结果，非声纹识别。</span>
-        </div>
         <div class="rec-foot">
           <span><span class="kbd">Space</span> 录音</span>
           <span><span class="kbd">1-9</span> 切发言人</span>
@@ -1056,6 +1012,64 @@ summary{cursor:pointer}
 </nav>
 
 <!-- 粘贴名单 -->
+<dialog id="audioDialog" aria-labelledby="audioSettingsTitle">
+  <div class="modal-head"><h3 id="audioSettingsTitle">录音设置</h3><button type="button" class="btn sm modal-close" id="closeAudioSettings" autofocus>完成</button></div>
+  <div class="modal-body audio-options">
+          <div class="audio-grid">
+            <div class="audio-field"><label for="asrProvider">识别引擎</label>
+              <select id="asrProvider"><option value="doubao">豆包云端 · 整句二次识别</option><option value="browser">浏览器识别</option></select>
+            </div>
+            <div class="audio-field"><label for="audioSource">声音来源</label>
+              <select id="audioSource" aria-describedby="audioHelp">
+                <option value="enhanced">增强麦克风 / 虚拟音频输入</option>
+                <option value="shared">电脑内部声音 / GGD（戴耳机可用）</option>
+                <option value="browser">兼容模式：浏览器默认麦克风</option>
+              </select>
+            </div>
+          </div>
+          <div class="tip" id="audioHelp"></div>
+          <div id="cloudSettings">
+            <div class="audio-field"><label for="asrAuthMode">识别额度来源</label>
+              <select id="asrAuthMode"><option value="shared">使用网站服务（访问口令）</option><option value="personal">使用自己的豆包 API Key</option></select>
+            </div>
+            <div id="asrSharedSettings">
+              <div class="audio-field"><label for="asrPassword">服务访问口令</label>
+              <input id="asrPassword" type="password" autocomplete="off" placeholder="输入维护者提供的口令" aria-describedby="passwordHelp">
+              </div>
+              <div class="tip" id="passwordHelp">非豆包密钥，仅本页使用。开麦会上传声音及本局热词至豆包，停止时等待末句校正。</div>
+            </div>
+            <div id="asrPersonalSettings" hidden>
+              <div class="audio-field"><label for="asrApiKey">个人语音识别 API Key</label>
+                <input id="asrApiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="输入火山引擎语音服务 API Key" aria-describedby="apiKeyHelp">
+              </div>
+              <div class="audio-field"><label for="asrResourceId">已开通的识别服务</label>
+                <select id="asrResourceId"><option value="volc.seedasr.sauc.duration">豆包流式语音识别 2.0 · 小时版</option><option value="volc.bigasr.sauc.duration">豆包流式语音识别 1.0 · 小时版</option></select>
+              </div>
+              <div class="tip" id="apiKeyHelp">使用你的语音识别额度，无需网站口令。需开通火山引擎语音识别服务，不是方舟聊天模型的 Key。密钥仅在当前页暂存，刷新清空，不进入对局存档或导出。开麦时密钥、声音及热词经下方服务地址转发至豆包；在线使用通过 HTTPS 加密，请仅使用你信任的后端。</div>
+              <button class="btn sm" id="clearAsrApiKey" type="button">清空个人密钥</button>
+            </div>
+            <details class="audio-advanced"><summary>连接自建语音服务（可选）</summary>
+              <div class="audio-field"><label for="asrServer">云端服务地址（留空使用本站）</label>
+                <input id="asrServer" type="url" placeholder="https://你的识别服务域名" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="tip">留空由本站后端转发；自定义后端需支持所选凭据方式。个人模式会将你的密钥发送给该后端。</div>
+            </details>
+            <div class="tip" id="cloudLevel" role="status">输入音量：未开启</div>
+          </div>
+          <details class="audio-advanced"><summary>轻声增强</summary>
+            <label for="audioGain">输入增益 <output id="audioGainLabel" for="audioGain">2×</output></label>
+            <input id="audioGain" type="range" min="1" max="6" step="0.5" value="2" aria-label="轻声增益">
+          </details>
+    <fieldset class="turn-options"><legend>发言与切人</legend>
+            <label class="switch"><input type="checkbox" id="autoAdvance" checked><span>过麦切人</span></label>
+            <label class="switch"><input type="checkbox" id="autoRoundCmd"><span>开轮口令</span></label>
+        <div class="intel-controls" style="padding:8px 0">
+          <label>转写停顿切人<select id="silenceSec"><option value="0">关闭（推荐用「过麦」）</option><option value="4">4 秒</option><option value="6">6 秒</option><option value="8">8 秒</option></select></label>
+          <span class="panel-sub" style="white-space:normal;flex:2">同一人可连续说多句；句尾说「过麦」才换人。停顿依据转写结果，非声纹识别。</span>
+        </div>
+    </fieldset>
+  </div>
+</dialog>
 <div class="modal" id="rosterModal">
   <div class="modal-box">
     <div class="modal-head">
@@ -1420,10 +1434,10 @@ const MAP_REFERENCE_NOTES = {
   goosechapel:'保留原 18 个地点及绘图；法院铃铛、监牢和下水道分组待当前版本复核。',
   jungle:'保留原 13 个地点及绘图；殡葬者适用地图范围待官方或设置截图复核。',
   basement:'保留原 14 个地点及绘图；模仿者禁用、殡葬者可用说法待设置截图复核。',
-  sands:'暂无完整底图；术士专属地图、沙尘暴与魔镜细则待复核。',
-  bloodhaven:'暂无完整底图；腐化模式参考与经典职业分开，不能凭地图自动推定模式。',
+  sands:'底图采用古代沙漠截图；术士专属地图、沙尘暴与魔镜细则待复核。',
+  bloodhaven:'底图采用血港截图；腐化模式参考与经典职业分开，不能凭地图自动推定模式。',
   eagleton:'暂无完整底图；恢复舱关联已核实，秘密实验室具体位置、其他清除效果及冷却待复核。',
-  carnival:'暂无完整底图；转盘、老虎与特殊语音效果来自社区资料。',
+  carnival:'底图采用含南北过山车、马戏团帐篷的嘉年华截图；转盘、老虎与特殊语音效果来自社区资料。',
   mallardon:'暂无完整底图；正式英文名 Mallardon，中文马拉东为参考译名。',
   upstairs:'v4.13 新地图；暂无完整底图、人数阈值及房间编号。“楼上”不作全局地点别名。',
   custom:'自定义地图保留手动地点记录；不套用其他地图机制。'
@@ -1745,7 +1759,25 @@ function bindPlayerOrderDrag() {
   function markTarget(e) {
     clearMarks();drag.target=null;
     wrap.querySelector(`[data-player="${drag.id}"]`)?.classList.add('order-dragging');
-    const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.player');
+    const hit=document.elementFromPoint(e.clientX,e.clientY);
+    let target=hit?.closest('.player');
+    // 插入线画在两行之间；空隙命中列表而非玩家行，也应认作相邻两席之间。
+    if(!target && hit===wrap){
+      let previous=null;
+      for(const row of $$('.player',wrap)){
+        const box=row.getBoundingClientRect();
+        if(previous && e.clientY>=previous.bottom && e.clientY<=box.top &&
+           e.clientX>=box.left && e.clientX<=box.right){
+          if(playerById(row.dataset.player)?.alive && row.dataset.player!==drag.id){
+            drag.target=row.dataset.player;drag.after=false;row.classList.add('order-before');
+          }else if(previous.row.dataset.player!==drag.id && playerById(previous.row.dataset.player)?.alive){
+            drag.target=previous.row.dataset.player;drag.after=true;previous.row.classList.add('order-after');
+          }
+          return;
+        }
+        previous={row,bottom:box.bottom};
+      }
+    }
     if(!target||!wrap.contains(target)||target.dataset.player===drag.id||!playerById(target.dataset.player)?.alive)return;
     const rect=target.getBoundingClientRect(),grid=getComputedStyle(wrap).display==='grid';
     drag.target=target.dataset.player;
@@ -1933,7 +1965,9 @@ function audioInputHelp() {
   return '当前采集麦克风'+(state.settings.audioSource==='enhanced'?' / 系统默认虚拟音频输入':'')+'。电脑戴耳机时，要记录队友请改选「电脑内部声音 / GGD」。'+(state.settings.asrProvider==='doubao'?'豆包模式支持轻声增益与限幅。':'增强输入需要桌面 Chrome / Edge 135+。');
 }
 function audioPermissionError(e,shared) {
-  if(shared&&['NotAllowedError','NotReadableError','AbortError'].includes(e.name))return '共享已取消或系统未允许采音。'+sharedAudioHelp();
+  if(shared&&['NotAllowedError','NotReadableError','AbortError'].includes(e.name))return desktopAudioPlatform()==='mac'
+    ?'共享未获授权或已取消。请检查系统的「屏幕与系统音频录制」权限，再重试。'
+    :'共享已取消或未获授权。请重试，或在「录音设置」中改用麦克风。';
   return e.name==='NotAllowedError'?'麦克风权限被拒绝，请允许后重试':e.message||'声音采集失败';
 }
 let desktopAudioStream=null,desktopAudioOwner=null,desktopAudioGeneration=0;
@@ -1967,7 +2001,7 @@ async function captureDesktopAudio(isCurrent=()=>true,owner=null) {
   }
   releaseDesktopAudio();const generation=desktopAudioGeneration;
   if(desktopAudioPlatform()==='mobile'||!navigator.mediaDevices?.getDisplayMedia)
-    throw Error(sharedAudioHelp());
+    throw Error('当前设备或浏览器不支持共享系统声音。请在「录音设置」中改用麦克风。');
   let stream;
   try{
     // 音频选项只是提示；最终以用户授权后实际返回的音轨为准。
@@ -1979,7 +2013,7 @@ async function captureDesktopAudio(isCurrent=()=>true,owner=null) {
     });
     if(stream.getVideoTracks?.().some(t=>t.getSettings?.().displaySurface==='browser'))
       throw Error('选中了浏览器标签页，无法收到 GGD 客户端声音。请重试，选择「整个屏幕」并勾选共享系统音频。');
-    if(!stream.getAudioTracks().length)throw Error('共享内容没有音轨。'+sharedAudioHelp());
+    if(!stream.getAudioTracks().length)throw Error('共享内容没有音轨。请重新共享并勾选系统音频，或在「录音设置」中改用麦克风。');
     if(!isCurrent()||generation!==desktopAudioGeneration)throw Error('本次共享已取消');
     desktopAudioStream=stream;desktopAudioOwner=owner;
     stream.getTracks().forEach(t=>t.addEventListener('ended',()=>{
@@ -2166,7 +2200,7 @@ async function startCloudRecognition() {
   if(window.isSecureContext===false){failAudio('云端收音需要 HTTPS 页面或本机 localhost');return;}
   let url,auth;
   try{url=cloudSocketUrl($('#asrServer').value.trim());auth=readCloudAuth();}catch(e){failAudio(e.message);return;}
-  if(!speechSupported()){failAudio(state.settings.audioSource==='shared'?sharedAudioHelp():'浏览器无法采集声音，请使用新版 Safari / Chrome / Edge');return;}
+  if(!speechSupported()){failAudio(state.settings.audioSource==='shared'?'当前浏览器无法采集系统声音，请查看「录音设置」或改用麦克风。':'浏览器无法采集声音，请使用新版 Safari / Chrome / Edge');return;}
   if(!state.meetingActive)beginMeeting();
   const s={round:state.meeting,url,auth,channels:[],ready:false,finishing:false};
   cloudSession=s;wantListen=true;lastRecordError='';renderRecorder();
@@ -3512,12 +3546,12 @@ function renderFloorplan(tracking) {
   latest.forEach(c=>{const room=roomFor(c);if(room){if(!roomClaims.has(room.name))roomClaims.set(room.name,[]);roomClaims.get(room.name).push(c);}});
   const occupied=new Set(roomClaims.keys());
   const offsets=new Map();
-  return `<svg class="floorplan" viewBox="0 0 ${plan.width} ${plan.height}" style="width:${width}" role="group" aria-label="${esc(plan.title)}房间平面图，截图重绘版">
+  return `<svg class="floorplan" viewBox="0 0 ${plan.width} ${plan.height}" style="width:${width}" role="group" aria-label="${esc(plan.title)}房间平面图">
     <defs><marker id="routeArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5eead4"/></marker></defs>
-    <path d="${plan.corridors}" stroke="#273440" stroke-width="26" fill="none" stroke-linejoin="round"/>
-    <g>${plan.rooms.map(r=>`<polygon class="floor-room ${occupied.has(r.name)?'occupied':''}" points="${r.points}"><title>${esc(r.name)} / ${esc(r.aliases[0])}</title></polygon>`).join('')}</g>
+    ${plan.image?`<image href="${plan.image}" width="${plan.width}" height="${plan.height}" preserveAspectRatio="none"/>`:`<path d="${plan.corridors}" stroke="#273440" stroke-width="26" fill="none" stroke-linejoin="round"/>
+    <g>${plan.rooms.map(r=>`<polygon class="floor-room ${occupied.has(r.name)?'occupied':''}" points="${r.points}"><title>${esc(r.name)} / ${esc(r.aliases[0])}</title></polygon>`).join('')}</g>`}
     <g>${segments.map(({from,to,claim})=>`<path class="floor-route" d="M${from.x},${from.y+18} L${to.x},${to.y+18}" marker-end="url(#routeArrow)"><title>R${claim.meeting} ${esc(from.name)} → ${esc(to.name)}，口述先后</title></path>`).join('')}</g>
-    <g>${plan.rooms.map(r=>`<text class="floor-label" x="${r.x}" y="${r.y-4}">${esc(r.name)}</text>`).join('')}</g>
+    ${plan.image?'':`<g>${plan.rooms.map(r=>`<text class="floor-label" x="${r.x}" y="${r.y-4}">${esc(r.name)}</text>`).join('')}</g>`}
     <g>${latest.map(c=>{
       const room=roomFor(c);if(!room)return '';
       const index=offsets.get(room.name)||0;offsets.set(room.name,index+1);
@@ -3557,7 +3591,7 @@ function renderMap() {
   $('#mapSummary').textContent=`${claims.length} / ${all.length} 条地点信息`;
   $('#mapBoard').innerHTML=renderFloorplan(tracking);
   $('#mapRoomDetails').innerHTML='';
-  $('#mapAttribution').innerHTML=FLOORPLANS[map.id]?'房间轮廓重绘 · 非官方原图 · 参考 <a href="https://gamerjournalist.com/all-maps-in-goose-goose-duck/" target="_blank" rel="noopener noreferrer">游戏地图截图（2023）↗</a> · 游戏更新可能改变布局。':'已覆盖 7 张常用地图；当前地图暂无底图。';
+  $('#mapAttribution').innerHTML=FLOORPLANS[map.id]?.image?'用户提供的游戏截图 · 玩家位置仅随口述报点显示。':FLOORPLANS[map.id]?'房间轮廓重绘 · 非官方原图 · 参考 <a href="https://gamerjournalist.com/all-maps-in-goose-goose-duck/" target="_blank" rel="noopener noreferrer">游戏地图截图（2023）↗</a> · 游戏更新可能改变布局。':`已覆盖 ${Object.keys(FLOORPLANS).length} 张地图；当前地图暂无底图。`;
   $('#mapReference').innerHTML=`<p>${esc(MAP_REFERENCE_NOTES[map.id])}</p>`+referenceCards(RULE_REFERENCES.filter(r=>r.map===map.id))+'<p>本批截至国际服 v4.13；没有用户房间配置截图，不自动禁选职业或推断本局职业池。</p>';
   $('#mapReplay').max=all.length;$('#mapReplay').value=claims.length;
   $('#mapPrev').disabled=!claims.length;$('#mapNext').disabled=claims.length>=all.length;
@@ -4765,6 +4799,14 @@ function bindEvents() {
   });
   $('#ocrPreview').addEventListener('change',e=>{if(e.target.closest('input[data-ocr]'))refreshOcrRoster();});
   $('#audioSource').addEventListener('change',e=>{stopMic(true);state.settings.audioSource=e.target.value;save();renderRecorder();});
+  const audioDialog=$('#audioDialog');
+  $('#audioSettingsBtn').addEventListener('click',()=>audioDialog.showModal());
+  $('#closeAudioSettings').addEventListener('click',()=>audioDialog.close());
+  audioDialog.addEventListener('click',e=>{
+    if(e.target!==audioDialog)return;
+    const r=audioDialog.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)audioDialog.close();
+  });
   $('#releaseSharedAudio').addEventListener('click',endDesktopSharing);
   $('#asrProvider').addEventListener('change',e=>{stopMic(true);state.settings.asrProvider=e.target.value;save();renderRecorder();});
   $('#asrServer').addEventListener('change',e=>{state.settings.asrServer=e.target.value.trim().slice(0,300);save();});
@@ -4982,6 +5024,7 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
+    if(audioDialog.open)return;
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || e.target.isContentEditable;
     if (e.key === 'Escape') {
