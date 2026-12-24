@@ -2,7 +2,7 @@
 
 **[打开在线版](https://ggd-xianggu.vercel.app)**，按席位记录谁说了什么，回看每轮的职业声明和地图报点。第一次使用可以先点「演示一局」。
 
-也可以下载[单文件版](web/standalone.html)在电脑上手动记录；截图识名和手机使用见[跨设备使用说明](docs/跨设备使用说明.md)。
+也可以下载[单文件版](https://ggd-xianggu.vercel.app/standalone.html)在电脑上手动记录；截图识名和手机使用见[跨设备使用说明](docs/跨设备使用说明.md)。
 
 ## 开始一局
 

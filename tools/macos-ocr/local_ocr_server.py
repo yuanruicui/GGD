@@ -6,12 +6,14 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 import tempfile
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ROOT = Path(__file__).resolve().parents[2] / 'web'
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from server.web_assets import web_content
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 
 
@@ -68,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
         if route not in files:
             self.send_json(404, {"error": "页面不存在"})
             return
-        data = (ROOT / files[route]).read_bytes()
+        data = web_content(files[route]).encode('utf-8')
         html = files[route].endswith(".html")
         if html:
             data = data.replace(b"<head>", b'<head><meta name="ggd-local-ocr" content="apple-vision">', 1)

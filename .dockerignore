@@ -6,8 +6,8 @@ deploy/*
 server/*
 !server/requirements-asr.txt
 !server/asr_server.py
+!server/web_assets.py
 !web/
 web/*
 !web/index.html
-!web/standalone.html
 !web/floorplans.js

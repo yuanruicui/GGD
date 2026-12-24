@@ -7,7 +7,7 @@ def verify(browser, width, filename):
     touch = width < 768
     context = browser.new_context(viewport={"width": width, "height": 900}, has_touch=touch)
     page = context.new_page()
-    page.goto((Path(__file__).resolve().parents[1] / "web" / filename).as_uri() + "#players")
+    page.goto((Path(__file__).resolve().parents[1] / "public" / filename).as_uri() + "#players")
     cards = page.locator("#playersGrid .player")
     handles = cards.locator(".order-handle")
     ids = page.evaluate("GGD.state.players.map(p=>p.id)")

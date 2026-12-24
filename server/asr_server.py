@@ -4,14 +4,16 @@ import gzip
 import hmac
 import json
 import os
-from pathlib import Path
 import struct
 import uuid
 from urllib.parse import urlsplit
 
 from aiohttp import web, ClientSession, ClientTimeout, WSMsgType
 
-ROOT = Path(__file__).resolve().parents[1] / 'web'
+if __package__:
+    from .web_assets import web_content
+else:  # python3 server/asr_server.py
+    from web_assets import web_content
 UPSTREAM = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async'
 LIMIT = 1024 * 1024
 STATIC = {'/': 'index.html', '/index.html': 'index.html',
@@ -129,7 +131,7 @@ async def static_page(request):
     name = STATIC.get(request.path)
     if not name:
         raise web.HTTPNotFound()
-    content = (ROOT / name).read_text()
+    content = web_content(name)
     if name.endswith('.html'):
         content = content.replace('<head>', '<head><meta name="ggd-cloud-asr" content="doubao">', 1)
     return web.Response(text=content, content_type='text/html' if name.endswith('.html') else 'text/javascript',
