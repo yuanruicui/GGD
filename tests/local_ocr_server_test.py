@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location("ocr_server", Path(__file__).resolve().parents[1] / "local_ocr_server.py")
+spec = importlib.util.spec_from_file_location("ocr_server", Path(__file__).resolve().parents[1] / "tools/macos-ocr/local_ocr_server.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 

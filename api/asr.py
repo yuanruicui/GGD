@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType
 
-from asr_server import UPSTREAM, origin_allowed, serve_session
+from server.asr_server import UPSTREAM, origin_allowed, serve_session
 
 
 # shortcut: 仅限制单实例并发；多人公开使用前增加共享额度与用户鉴权。

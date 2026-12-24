@@ -12,7 +12,7 @@ from aiohttp import web, WSMsgType, WSServerHandshakeError
 from aiohttp.test_utils import TestServer, TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import asr_server as server
+from server import asr_server as server
 
 
 def reply(body, final=False, sequence=False):

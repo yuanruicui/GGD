@@ -9,5 +9,6 @@ __pycache__
 *.md
 *.swift
 *.command
-local_ocr_server.py
-Dockerfile.asr
+tools/
+deploy/
+docs/

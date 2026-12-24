@@ -1,6 +1,6 @@
 // 运行：node tests/regression.cjs。无需第三方依赖，不访问真实麦克风。
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),path=require('node:path');
-const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const elements=new Map(), storage=new Map(),timers=new Map();let timerId=0;
 function node(){return {innerHTML:'',textContent:'',value:'',options:[],style:{},dataset:{},classList:{add(){},remove(){},toggle(){},contains(){return false}},appendChild(){},remove(){},click(){},addEventListener(){},scrollIntoView(){},focus(){},select(){},get clientWidth(){return 0},querySelector(){return null}};}
@@ -21,7 +21,7 @@ const inject=`window.TEST={
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
  composeOcrRoster,setOcrResults,loadSelfProfile,saveSelfProfile,refreshOcrRoster,get selfProfile(){return selfProfile},setSelfProfile(p){selfProfile=p},get ocrRows(){return ocrPreviewRows},get ocrRawResults(){return ocrRawResults}
 };`;
-vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../floorplans.js'),'utf8'),ctx);vm.runInContext(script.replace('document.addEventListener(\'DOMContentLoaded\', init);',inject),ctx);
+vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/floorplans.js'),'utf8'),ctx);vm.runInContext(script.replace('document.addEventListener(\'DOMContentLoaded\', init);',inject),ctx);
 const t=ctx.TEST;let passed=0;
 function test(name,fn){t.reset();fn();passed++;console.log('PASS',name)}
 function say(seat,text,source='manual'){return t.commitSpeech(text,source,t.state.players[seat-1].id)}

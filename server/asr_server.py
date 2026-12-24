@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web, ClientSession, ClientTimeout, WSMsgType
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1] / 'web'
 UPSTREAM = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async'
 LIMIT = 1024 * 1024
 STATIC = {'/': 'index.html', '/index.html': 'index.html',

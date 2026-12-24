@@ -11,12 +11,12 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2] / 'web'
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 
 
 def compile_ocr():
-    source = ROOT / "local-ocr.swift"
+    source = Path(__file__).with_name("local-ocr.swift")
     version = hashlib.sha256(source.read_bytes() + platform.mac_ver()[0].encode()).hexdigest()[:16]
     cache = Path(tempfile.gettempdir()) / ("ggd-ocr-" + str(os.getuid()))
     cache.mkdir(mode=0o700, exist_ok=True)
