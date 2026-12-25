@@ -478,7 +478,7 @@ test('每个演示都能确认简称、追溯旧目击并撤销，不改发言�
   for(const scene of t.DEMO_CASES){
     t.setupDemo(scene);const line=scene.lines[0],sp=say(line.seat,line.text,'demo'),id='demo_7';
     const sight=()=>t.analysis.claims.some(c=>c.speechId===sp.id&&c.type==='sawAt'&&c.targetId===id);
-    assert(!sight());assert(t.aliasHints(sp.text).includes('data-confirm-alias="霜雪"'));
+    assert(!sight());assert(!elements.get('#speechList').innerHTML.includes('data-confirm-alias="霜雪"'));
     assert.equal(t.setPlayerAlias(id,'霜雪'),'');assert(sight(),scene.map);
     assert.equal(sp.playerId,'demo_'+line.seat);assert.equal(sp.text,line.text);
     t.loadState();t.renderAll();assert(sight());assert.equal(t.setPlayerAlias(id,'霜雪',true),'');assert(!sight());
@@ -486,7 +486,7 @@ test('每个演示都能确认简称、追溯旧目击并撤销，不改发言�
 });
 test('歧义简称不自动归人，手动外号仅在本局生效',()=>{
   t.state.players[1].name='北城霜雪';t.state.players[2].name='幻世霜雪';
-  assert(t.aliasHints('我看到霜雪在厨房').includes('data-choose-alias'));const id=t.state.players[1].id;
+  say(1,'我看到霜雪在厨房');t.endMeeting();assert(elements.get('#speechList').innerHTML.includes('data-choose-alias'));const id=t.state.players[1].id;
   assert.equal(t.setPlayerAlias(id,'八哥'),'');assert(t.setPlayerAlias(t.state.players[2].id,'八哥'));
   say(1,'我看到八哥在厨房');assert(t.analysis.claims.some(c=>c.type==='sawAt'&&c.targetId===id));
   t.newGame();assert(!t.state.players.some(p=>p.aliases?.length));assert(t.history[0].players.some(p=>p.aliases?.includes('八哥')));
@@ -561,6 +561,16 @@ test('手机本机连续补录不抢麦，按钮预告下一位昵称，过麦�
   t.state.players[1].name='小七';const first=t.state.activeSpeakerId;t.commitSpeech('我是工程师');assert.equal(t.state.activeSpeakerId,first);
   assert.equal(elements.get('#mobileNextBtn').textContent,'下一位：小七');t.commitSpeech('过麦');assert.equal(t.state.activeSpeakerId,t.state.players[1].id);
   t.state.settings.autoAdvance=false;const current=t.state.activeSpeakerId;t.commitSpeech('我是加拿大鹅');assert.equal(t.state.activeSpeakerId,current);
+});
+test('交棒栏选取完整重点，转述与反问不改成肯定指认',()=>{
+  const s=say(1,'我刚才先把事情理了一遍。大家稍等我一下。报警时我看到2号在厨房，但没有看到是谁动的刀。');
+  const box=elements.get('#recentSpeech');
+  assert(box.innerHTML.includes('报警时看到2号在厨房，未见谁出刀'));assert(!box.innerHTML.includes('稍等'));
+  assert.equal(box.dataset.id,s.id);
+  const q='他说：“我看到2号出刀。”但我没看到，我不能替他证实。不要算成我看见的。';
+  say(2,q);assert(box.innerHTML.includes(q));assert(!box.innerHTML.includes('最近重点'));
+  const compact=say(2,'刚才我想了好一会儿。报警时我只看到2号从厨房出来。');
+  assert(box.innerHTML.includes('最近重点')&&box.innerHTML.includes('2号从厨房出来'));assert(!box.innerHTML.includes('想了好一会儿'));assert(compact.text.includes('想了好一会儿'));
 });
 test('本轮变化可回溯跨轮改口，限定保刀须有明确主体和出处',()=>{
   say(1,'我是侦探');t.endMeeting();t.beginMeeting();say(1,'我是侦探');

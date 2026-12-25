@@ -869,6 +869,15 @@ summary{cursor:pointer}
 }
 @media(prefers-reduced-transparency:reduce){.topbar,.mobile-tabs{background:var(--bg);backdrop-filter:none}.modal{backdrop-filter:none}}
 @media(prefers-contrast:more){:root{--line:var(--muted);--line-strong:var(--text-2)}.panel,.audio-options{border-color:var(--line-strong)}}
+#handoffBar{padding:8px 12px;background:var(--surface);scroll-margin-top:8px}
+body[data-meeting="active"] #handoffBar{position:sticky;top:0;z-index:45;padding-top:max(8px,env(safe-area-inset-top))}
+body[data-meeting="active"] .topbar{position:static}
+#handoffBar .turn-handoff{margin:0;flex-wrap:nowrap}.speaker-picker{position:relative;display:flex;align-items:center;gap:6px;min-width:0;min-height:46px;flex:1;color:var(--text-2);cursor:pointer}.speaker-picker strong{color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.speaker-picker small{flex:none}.speaker-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.speaker-picker:focus-within{outline:2px solid var(--accent);border-radius:6px}
+#recentSpeech{display:block;width:100%;min-height:44px;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--text);border-top:1px solid var(--line);margin-top:5px;padding:6px 0;line-height:1.45}#recentSpeech[hidden]{display:none}
+#recentSpeech small{display:flex;justify-content:space-between;gap:6px;font-size:.75rem;color:var(--muted)}#recentSpeech small span{color:var(--accent)}
+#recordTools{margin-top:8px}#recordTools summary,#roundFold summary{cursor:pointer;color:var(--text-2)}#recordTools .rec-actions{display:flex;flex-wrap:wrap;justify-content:flex-start}
+#aliasModal[open]{display:flex;margin:0;width:100%;max-width:none;height:100%;max-height:none;border:0;color:var(--text)}
+@media(max-width:860px),(pointer:coarse) and (max-width:1100px){body[data-meeting="active"][data-tab="live"] .topbar .brand,body[data-meeting="active"][data-tab="live"] .match-meta{display:none}.speaker-picker{gap:4px}}
 </style>
 </head>
 <body data-tab="live">
@@ -934,26 +943,29 @@ summary{cursor:pointer}
 
     <!-- 中：记录 -->
     <section class="col col-live">
+      <div id="handoffBar" class="panel">
+        <div class="turn-handoff">
+          <label class="speaker-picker"><small id="speakerCaption">首位</small><strong id="activeSpeakerName">未选择</strong><span aria-hidden="true">▾</span><select id="handoffSeat" aria-label="选首位或临时切换发言人"></select></label>
+          <button class="btn primary" id="mobileNextBtn">下一位</button>
+        </div>
+        <button id="recentSpeech" type="button" hidden title="查看或校正完整发言"></button>
+      </div>
       <div class="panel recorder">
         <div class="rec-head">
           <button class="record-btn" id="micBtn">
             <span class="dot"></span><span id="micLabel">开始自动记录</span>
           </button>
           <div class="rec-info">
-            <div class="rec-line">当前发言人 <span class="who" id="activeSpeakerName">未选择</span></div>
             <div class="rec-status" id="recStatus" role="status" aria-live="polite">待机 · 点击开始后自动转写</div>
           </div>
-          <div class="rec-actions">
+        </div>
+        <details id="recordTools" open><summary>录音工具</summary><div class="rec-actions">
             <button class="btn sm" id="audioSettingsBtn" aria-haspopup="dialog" aria-controls="audioDialog">录音设置</button>
             <button class="btn sm ghost" id="undoBtn">撤回</button>
             <button class="btn sm ghost" id="demoBtn">演示一局</button>
             <button class="btn sm ghost mobile-only" id="sceneBtnMobile">场景</button>
-          </div>
-        </div>
-        <div class="turn-handoff">
-          <button class="btn primary" id="mobileNextBtn">下一位</button>
-          <select id="handoffSeat" aria-label="选首位或临时切换发言人"></select>
-        </div>
+            <button class="btn sm" id="importBtn">整段粘贴</button>
+          </div></details>
         <div class="live-box">
           <div class="live-flag" id="liveFlag"><span class="dot on"></span>转写中</div>
           <div class="live-hint" id="liveHint">点击「开始自动记录」，大家发言会自动转写并按座位轮换归属；也可以直接点左侧席位手动指定发言人。</div>
@@ -961,7 +973,6 @@ summary{cursor:pointer}
         </div>
         <div class="manual-row">
           <input id="manualInput" autocomplete="off" aria-label="手动补录发言" placeholder="手动补录：输入发言，回车记到当前发言人">
-          <button class="btn" id="importBtn">整段粘贴</button>
         </div>
         <div id="demoVerdict" class="live-box" aria-live="polite" hidden></div>
           <div class="tip" id="sharedAudioControls" hidden><span id="sharedAudioStatus" role="status"></span> <button class="btn sm" id="releaseSharedAudio">结束共享</button></div>
@@ -980,7 +991,7 @@ summary{cursor:pointer}
         </div>
       </div>
 
-      <div class="panel"><div class="panel-head"><span class="panel-title">本轮变化</span><span class="panel-sub" id="changesMeta"></span></div><div id="roundChanges"></div></div>
+      <details class="panel" id="roundFold"><summary class="panel-head"><span class="panel-title">本轮变化 ▾</span><span class="panel-sub" id="changesMeta"></span></summary><div id="roundChanges"></div></details>
       <div class="panel speech-panel">
         <div class="panel-head">
           <span class="panel-title">发言流</span>
@@ -1399,12 +1410,12 @@ summary{cursor:pointer}
     <button class="btn primary" id="saveRoleBtn">保存职业笔记</button>
   </div>
 </div></div>
-<div class="modal" id="aliasModal" role="dialog" aria-modal="true" aria-labelledby="aliasTitle"><div class="modal-box">
+<dialog class="modal" id="aliasModal" aria-labelledby="aliasTitle"><div class="modal-box">
   <div class="modal-head"><h3 id="aliasTitle">本局叫法</h3><button class="btn sm" style="margin-left:auto" data-close="aliasModal">关闭</button></div>
   <form class="modal-body" id="aliasForm"><div class="field"><label for="aliasWord">队友怎么叫他？</label><input id="aliasWord" maxlength="16" required placeholder="例如：霜雪、八哥"></div>
   <div class="field"><label for="aliasSeat">指的是哪位玩家？</label><select id="aliasSeat" required></select></div>
-  <button class="btn primary">记住叫法</button><p class="map-note">更新本局已有和后续发言中的人物指向，保留原话和发言人。</p><div id="aliasSaved"></div></form>
-</div></div>
+  <button class="btn primary">记住叫法</button><p class="map-note">更新本局已有和后续发言中的人物指向，保留原话和发言人。</p><div id="aliasPending"></div><div id="aliasSaved"></div></form>
+</div></dialog>
 <input type="file" id="gameFileInput" accept=".json,application/json" hidden>
 
 <div class="toasts" id="toasts"></div>
@@ -2707,8 +2718,56 @@ function importLines(text) {
 }
 
 // ==================== 录音区渲染 ====================
+// 仅供交棒栏速读；保留整句中的否定、推测和时间，不把摘句送回研判。
+function recentDigest(text){
+  const raw=text.trim();
+  if(raw.length<=14)return {label:'最近一句',body:raw};
+  const topics=[['目击',/看见|看到|亲眼|碰到|碰见|遇见|没看/],['报点与路线',/经过|后来去|走到|报警时|去哪|去了哪/],['身份',/我是|我不是|我跳|身份|自报/],['查验',/我验|验了|验过/],['投票',/弃票|我投|归票/],['担保',/我保|只能保|开不出这/]];
+  const topicsOnly=()=>({label:'最近话题',body:topics.filter(([,re])=>re.test(raw)).map(([label])=>label).slice(0,3).join('、')||'长段发言，点击查看原话'});
+  // 引用或跨句转述可能改变主语，不抽出其中一句当作本人的结论。
+  if(/[“”「」『』"]|他说|她说|听说|转述|如果|假如/.test(raw))return raw.length<=64?{label:'最近原话',body:raw}:topicsOnly();
+  // 只缩写常见的直接陈述；不把不同句子里的名字和动作拼成结论。
+  const concise=line=>line
+    .replace(/^(上轮|这轮|本轮)?我(?:刚刚|刚才)?(?:只看到|只看见|只见到)/,'$1只见')
+    .replace(/^(报警时|开会前|铃响前|刚才|这轮|上轮)?我?(?:看见|看到)了?/,'$1看到')
+    .replace(/(?:但|我)?没(?:有)?(?:看到|看见)(?:是)?谁(?:动的刀|出刀)(?:的)?/g,'未见谁出刀')
+    .replace(/^我是([^，。！？]{1,10})[。]?$/,(_,role)=>roleNames().includes(role)?'自报'+role:_.trim())
+    .replace(/^我在([^，。]{1,10})[，,]刚才确实钻了管道/,'在$1；自述钻管道')
+    .replace(/^我只认这一个动作[，,]认不出他的牌/,'仅见动作，身份未知')
+    .replace(/[。；;]$/,'');
+  const parts=(raw.match(/[^。！？!?；;\n]+[。！？!?；;]?/g)||[]).map((line,i)=>{
+    let body=line.trim().replace(/^(?:嗯|呃|那个)[，,]\s*/,'').replace(/^((?:上轮|这轮)?我)只能证明自己/,'$1只确认自己');
+    const asked=body.match(/^([\p{L}\d]{1,12})[，,]你(?:第一轮|上轮)报了[^。！？]{1,20}[，,]却没说自己后来去了哪[里儿][。！]?$/u);
+    if(asked)body=asked[1]+'没交代后续去向。';
+    body=concise(body);
+    const score=topics.reduce((n,[,re])=>n+Number(re.test(line))*2,0)+Number(/只|没|不确定|改口|报错|却|其实|不是/.test(line))*3+Number(/报警时|自报|自述|钻管道|我弃票|我验/.test(body))*4+Number(/[？?]/.test(line));
+    return {i,body,score};
+  });
+  if(parts.some(p=>p.body.length>64)||!parts.length)return topicsOnly();
+  const ranked=parts.slice().sort((a,b)=>b.score-a.score||a.i-b.i),first=ranked[0];
+  const second=ranked.slice(1).find(p=>p.score>0&&first.body.length+p.body.length<=Math.min(40,raw.length*.78));
+  const body=[first,...(second?[second]:[])].sort((a,b)=>a.i-b.i).map(p=>p.body).join('；');
+  if(body.length>45)return topicsOnly();
+  return body.length>=raw.replace(/[。；;]$/,'').length?{label:'最近原话',body:raw}:{label:'最近重点',body};
+}
 function renderRecorder() {
   const p = playerById(state.activeSpeakerId);
+  const phase=state.meetingActive?'active':state.everStarted?'ended':'setup',fold=$('#roundFold'),phaseKey=phase+':'+state.meeting;
+  document.body.dataset.meeting=phase;
+  if(fold.dataset.phase!==phaseKey){
+    fold.dataset.phase=phaseKey;fold.open=phase==='ended';$('#recordTools').open=phase!=='active';
+    if(phase==='active'&&!$('#poolBoard').hidden){$('#poolBoard').hidden=true;renderRoles();}
+  }
+  $('#speakerCaption').textContent=phase==='active'?'正在说':'首位';
+  const latest=state.speeches.at(-1),recent=$('#recentSpeech');
+  recent.hidden=phase!=='active';
+  const hasRecent=latest&&latest.meeting===state.meeting;
+  recent.disabled=!hasRecent;recent.dataset.id=hasRecent?latest.id:'';
+  if(hasRecent){
+    const digest=recentDigest(latest.text),who=latest.playerId?displayName(playerById(latest.playerId)):'待归属';
+    const html=`<small>${digest.label}<span>原话 ↗</span></small><b>${esc(who)}：</b>${esc(digest.body)}`;
+    if(recent.innerHTML!==html)recent.innerHTML=html;
+  }else recent.textContent='最近一句 · 等待本轮首条发言';
   const next=adjacentSpeaker(1),btn=$('#mobileNextBtn'),seat=$('#handoffSeat');
   const label=x=>x.name.trim()&&state.players.some(y=>y.id!==x.id&&y.name.trim()===x.name.trim())?`${displayName(x)}（${x.seat}号）`:displayName(x);
   btn.disabled=!next||p?.id===next.id;
@@ -2813,19 +2872,28 @@ function setPlayerAlias(id,word,remove=false){
   }
   save();renderAll();return '';
 }
-function aliasHints(text){
-  const hints=new Map();
+function aliasCandidates(text,hints=new Map()){
   for(const m of text.matchAll(/(?:看见|看到|撞见|怀疑|我保)了?\s*([\p{L}\d·_-]{2,16}?)(?=在|去了|到了|从|钻|面刀|[，。！？,!?；;\s]|$)/gu)){
     const a=m[1];if(!validAlias(a)||resolveRef(a)||hints.has(a))continue;
     const matches=state.players.filter(p=>p.name.trim()!==a&&p.name.includes(a));
     if(matches.length)hints.set(a,matches);
   }
-  return [...hints].map(([a,ps])=>ps.length===1?`<button class="btn sm" data-confirm-alias="${esc(a)}" data-owner="${esc(ps[0].id)}">「${esc(a)}」是 ${ps[0].seat}号${esc(ps[0].name)}？</button>`:`<button class="btn sm" data-choose-alias="${esc(a)}">「${esc(a)}」可能指多人，点选席位</button>`).join(' ');
+  return hints;
+}
+function aliasHints(hints){
+  return [...hints].map(([a,ps])=>ps.length===1?`<button type="button" class="btn sm" data-confirm-alias="${esc(a)}" data-owner="${esc(ps[0].id)}">「${esc(a)}」是 ${ps[0].seat}号${esc(ps[0].name)}？</button>`:`<button type="button" class="btn sm" data-choose-alias="${esc(a)}">「${esc(a)}」可能指多人，点选席位</button>`).join(' ');
+}
+function renderPendingAliases(){
+  const all=new Map();for(const s of state.speeches)aliasCandidates(s.text,all);
+  const box=$('#aliasPending'),html=all.size?'<p>待确认的叫法</p>'+aliasHints(all):'';
+  if(box.innerHTML!==html)box.innerHTML=html;
 }
 function openAliases(word=''){
   $('#aliasWord').value=word;$('#aliasSeat').innerHTML='<option value="">请选择席位</option>'+state.players.map(p=>`<option value="${esc(p.id)}">${p.seat}号 ${esc(p.name)}</option>`).join('');
   $('#aliasSaved').innerHTML=state.players.flatMap(p=>(p.aliases||[]).map(a=>`<p>${esc(a)} → ${p.seat}号 ${esc(p.name)} <button type="button" class="btn sm" data-remove-alias="${esc(a)}" data-owner="${esc(p.id)}">撤销</button></p>`)).join('');
-  openModal('aliasModal');
+  if(!$('#aliasModal').open)$('#aliasModal').showModal();
+  renderPendingAliases();
+  $('#aliasWord').focus();
 }
 function buildRefSource(players=state.players) {
   const tokens = [];
@@ -3629,7 +3697,7 @@ function renderRoundChanges(){
   }
   items.sort((a,b)=>a.priority-b.priority);
   const row=i=>`<div class="round-item"><strong>${esc(i.title)}</strong>${i.refs.map(q=>`<button data-goto="${esc(q.speechId)}">「${esc(q.snippet||q.text)}」 ↗</button>`).join('')}</div>`;
-  $('#changesMeta').textContent=`第 ${round} 轮 · ${items.length} 项`;
+  $('#changesMeta').textContent=`第 ${round} 轮 · 新增 ${items.length} 项`;
   const box=$('#roundChanges'),expanded=box.querySelector('details')?.open&&box.dataset.round===String(round);
   box.dataset.round=String(round);
   box.innerHTML=items.length?items.slice(0,3).map(row).join('')+(items.length>3?`<details${expanded?' open':''}><summary>其余 ${items.length-3} 项</summary>${items.slice(3).map(row).join('')}</details>`:''):'<p class="map-note">本轮还没有新的身份声明、限定保人或报点分歧。</p>';
@@ -3645,6 +3713,7 @@ function renderAll() {
   renderSuspicion();
   renderEvidence();
   renderRoundChanges();
+  if($('#aliasModal').open)renderPendingAliases();
   renderBrief();
   renderRecorder();
   renderSceneHint();
@@ -4144,7 +4213,7 @@ function renderSpeeches() {
               </span>
             </div>
             ${editingSpeech===sp?`<form class="speech-editor"><label>校正这条发言<textarea name="draft" maxlength="1000" required>${esc(sp.text)}</textarea></label><label>我的单走笔记（仅此条，不计分）<select name="soloNote"><option value="">未标记</option>${state.players.map(op=>`<option value="${op.id}" ${sp.soloNoteId===op.id?'selected':''}>${op.seat}号 ${esc(op.name)}</option>`).join('')}</select></label><button class="btn sm primary" type="submit">保存校正</button> <button class="btn sm" type="button" data-cancel-edit>取消</button></form>`:`<div class="s-text">${highlightText(sp.text)}</div>`}
-            ${aliasHints(sp.text)}
+            ${state.meetingActive?'':aliasHints(aliasCandidates(sp.text))}
             ${sp.originalText?`<details class="speech-original"><summary>已校正 · 查看原文</summary><div>${esc(sp.originalText)}</div><button class="btn sm" data-restore-speech="${sp.id}">恢复原文</button></details>`:''}
             ${sp.soloNoteId?`<div class="p-note">我的笔记：${esc(playerById(sp.soloNoteId)?.seat)}号单走（仅此条）</div>`:''}
             ${tagHTML ? `<div class="s-tags">${tagHTML}</div>` : ''}
@@ -4727,7 +4796,7 @@ function newGame() {
 
 // ==================== 弹窗 ====================
 function openModal(id) { $('#' + id).classList.add('open'); }
-function closeModal(id) { if(id==='ocrModal')invalidateOcr();$('#' + id).classList.remove('open'); }
+function closeModal(id) { if(id==='aliasModal'){$('#aliasModal').close();return;}if(id==='ocrModal')invalidateOcr();$('#' + id).classList.remove('open'); }
 
 function openRosterModal() {
   $('#rosterInput').value = state.players.some(p=>p.name)?state.players.map(p=>`${p.seat}号：${p.name}`).join('\n'):'';
@@ -5621,10 +5690,14 @@ function bindEvents() {
     const sel = e.target.closest('[data-assign]');
     if (sel) assignSpeech(sel.dataset.assign, sel.value || null);
   });
-  $('#speechList').addEventListener('click', (e) => {
+  function handleAliasChoice(e){
     const confirmAlias=e.target.closest('[data-confirm-alias]'),choose=e.target.closest('[data-choose-alias]');
-    if(confirmAlias){const msg=setPlayerAlias(confirmAlias.dataset.owner,confirmAlias.dataset.confirmAlias);toast(msg||'已关联本局发言，可在「本局叫法」撤销',msg?'warn':'success');return;}
-    if(choose){openAliases(choose.dataset.chooseAlias);return;}
+    if(confirmAlias){const msg=setPlayerAlias(confirmAlias.dataset.owner,confirmAlias.dataset.confirmAlias);if(!msg&&$('#aliasModal').open)openAliases();toast(msg||'已关联本局发言，可在「本局叫法」撤销',msg?'warn':'success');return true;}
+    if(choose){openAliases(choose.dataset.chooseAlias);$('#aliasSeat').focus();return true;}
+  }
+  $('#aliasPending').addEventListener('click',handleAliasChoice);
+  $('#speechList').addEventListener('click', (e) => {
+    if(handleAliasChoice(e))return;
     const edit=e.target.closest('[data-edit-speech]'),cancel=e.target.closest('[data-cancel-edit]'),restore=e.target.closest('[data-restore-speech]');
     if(edit){
       const sp=state.speeches.find(s=>s.id===edit.dataset.editSpeech);if(!sp)return;
@@ -5646,6 +5719,8 @@ function bindEvents() {
     else toast('请输入 1–1000 字的发言。','warn');
   });
   $('#aliasManage').addEventListener('click',()=>openAliases());
+  $('#aliasModal').addEventListener('close',()=>{if(document.activeElement===document.body)$('#aliasManage').focus();});
+  $('#recentSpeech').addEventListener('click',e=>{const id=e.currentTarget.dataset.id;if(id){focusSpeech(id);$('[data-edit-speech="'+id+'"]')?.click();}});
   $('#aliasForm').addEventListener('submit',e=>{e.preventDefault();const msg=setPlayerAlias($('#aliasSeat').value,$('#aliasWord').value);if(msg)toast(msg,'warn');else openAliases();});
   $('#aliasSaved').addEventListener('click',e=>{const b=e.target.closest('[data-remove-alias]');if(b){setPlayerAlias(b.dataset.owner,b.dataset.removeAlias,true);openAliases();}});
   $('#speechList').addEventListener('keydown',e=>{
@@ -5720,7 +5795,7 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if(audioDialog.open||reviewDialog.open)return;
+    if(audioDialog.open||reviewDialog.open||$('#aliasModal').open)return;
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || e.target.isContentEditable;
     if (e.key === 'Escape') {

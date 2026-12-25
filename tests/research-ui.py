@@ -94,20 +94,46 @@ async def main():
             await page.locator('#manualInput').fill('我是侦探。过麦')
             await page.locator('#manualInput').press('Enter')
             assert '3号' in await page.locator('#activeSpeakerName').inner_text()
+            assert '小七：我是侦探' in await page.locator('#recentSpeech').inner_text()
+            assert not await page.locator('#roundFold').evaluate('el=>el.open')
+            await page.evaluate("window.scrollTo(0,document.querySelector('#handoffBar').getBoundingClientRect().top+scrollY+180)")
+            assert abs((await page.locator('#handoffBar').bounding_box())['y'])<=2
+            await page.locator('#mobileNextBtn').click()
+            assert '4号' in await page.locator('#activeSpeakerName').inner_text()
+            assert '小七：我是侦探' in await page.locator('#recentSpeech').inner_text()
+            await page.locator('#recentSpeech').click()
+            assert await page.locator('.speech-editor textarea').input_value()=='我是侦探'
+            await page.locator('[data-cancel-edit]').click()
+            long='上轮我只能证明自己碰了糖糖。小鹿，你第一轮报了工程师钻管道，却没说自己后来去了哪儿。'
+            await page.locator('#manualInput').fill(long)
+            await page.locator('#manualInput').press('Enter')
+            recent=page.locator('#recentSpeech')
+            assert '最近重点' in await recent.inner_text() and '小鹿没交代后续去向' in await recent.inner_text()
+            assert await recent.evaluate('e=>e.scrollWidth===e.clientWidth && e.scrollHeight===e.clientHeight')
+            await recent.click()
+            assert await page.locator('.speech-editor textarea').input_value()==long
+            await page.locator('[data-cancel-edit]').click()
+            await page.locator('#endMeetingBtn').click()
+            assert await page.locator('#roundFold').evaluate('el=>el.open')
             assert '小七 新报：侦探' in await page.locator('#roundChanges').inner_text()
             await page.locator('#roundChanges [data-goto]').first.click()
             page.on('dialog',lambda d:d.accept())
             await page.locator('#demoBtn').click()
-            hint=page.locator('[data-confirm-alias="霜雪"]').first
+            await page.locator('#speechList .speech').first.wait_for()
+            assert not await page.locator('#speechList [data-confirm-alias]').count()
+            assert (await page.locator('#handoffSeat').bounding_box())['height']>=44
+            await page.locator('#aliasManage').click()
+            hint=page.locator('#aliasPending [data-confirm-alias="霜雪"]')
             await hint.wait_for()
             await hint.click()
             def match():
                 return page.evaluate("GGD.analysis.claims.some(c=>c.type==='sawAt'&&c.targetId==='demo_7'&&c.speechId===GGD.state.speeches[0].id)")
             assert await match()
-            await page.locator('#aliasManage').click()
+            assert await page.locator('#aliasWord').evaluate('el=>el===document.activeElement')
             await page.locator('[data-remove-alias="霜雪"]').click()
             assert not await match()
             await page.locator('[data-close="aliasModal"]').click()
+            assert await page.locator('#aliasManage').evaluate('el=>el===document.activeElement')
             assert not await page.evaluate('document.documentElement.scrollWidth > innerWidth')
             assert not errors, errors
             await context.close()
