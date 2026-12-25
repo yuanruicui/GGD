@@ -641,7 +641,8 @@ input,select,textarea{outline:none}
 /* ========== 双端 / 移动端 ========== */
 .mobile-only{display:none}
 .mobile-tabs{display:none}
-.rec-mobile-nav{display:none}
+.turn-handoff{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}.turn-handoff select{max-width:100%;background:var(--surface-2);padding:8px;border:1px solid var(--line);border-radius:8px}.turn-handoff #mobileNextBtn{flex:1;min-height:46px;max-width:100%;white-space:normal;overflow-wrap:anywhere;font-weight:650}
+.round-item{padding:8px 14px;border-top:1px solid var(--line);overflow-wrap:anywhere}.round-item button{display:block;color:var(--accent);font-size:12px;text-align:left;overflow-wrap:anywhere}
 .speaker-strip{display:none}
 .scene-hint{display:none;margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line);font-size:10.5px;line-height:1.6;color:var(--muted)}
 .scene-hint b{color:var(--accent);font-weight:600}
@@ -949,6 +950,10 @@ summary{cursor:pointer}
             <button class="btn sm ghost mobile-only" id="sceneBtnMobile">场景</button>
           </div>
         </div>
+        <div class="turn-handoff">
+          <button class="btn primary" id="mobileNextBtn">下一位</button>
+          <select id="handoffSeat" aria-label="选首位或临时切换发言人"></select>
+        </div>
         <div class="live-box">
           <div class="live-flag" id="liveFlag"><span class="dot on"></span>转写中</div>
           <div class="live-hint" id="liveHint">点击「开始自动记录」，大家发言会自动转写并按座位轮换归属；也可以直接点左侧席位手动指定发言人。</div>
@@ -960,10 +965,6 @@ summary{cursor:pointer}
         </div>
         <div id="demoVerdict" class="live-box" aria-live="polite" hidden></div>
           <div class="tip" id="sharedAudioControls" hidden><span id="sharedAudioStatus" role="status"></span> <button class="btn sm" id="releaseSharedAudio">结束共享</button></div>
-        <div class="rec-mobile-nav">
-          <button class="btn sm" id="mobilePrevBtn">‹ 上一位</button>
-          <button class="btn sm" id="mobileNextBtn">下一位 ›</button>
-        </div>
         <div class="speaker-strip" id="speakerStrip"></div>
         <details style="margin:10px 0"><summary id="turnSummary">本轮发言顺序</summary>
           <label for="turnInput">按实际发言顺序填固定座位号。只填首位则从该席顺排；乱序请填所有存活席位。</label>
@@ -979,6 +980,7 @@ summary{cursor:pointer}
         </div>
       </div>
 
+      <div class="panel"><div class="panel-head"><span class="panel-title">本轮变化</span><span class="panel-sub" id="changesMeta"></span></div><div id="roundChanges"></div></div>
       <div class="panel speech-panel">
         <div class="panel-head">
           <span class="panel-title">发言流</span>
@@ -1013,15 +1015,15 @@ summary{cursor:pointer}
 
     <!-- 右：研判 -->
     <aside class="col col-analysis">
-      <div class="panel">
-        <div class="panel-head">
-          <span class="panel-title">说谎嫌疑榜</span>
+      <details class="panel">
+        <summary class="panel-head">
+          <span class="panel-title">▸ 查看嫌疑排序</span>
           <span class="panel-sub">自动</span>
           <span class="spacer"></span>
           <span class="panel-sub" id="susUpdated"></span>
-        </div>
+        </summary>
         <div id="suspicionList"></div>
-      </div>
+      </details>
       <div class="panel">
         <div class="panel-head">
           <span class="panel-title">矛盾与发言线索</span>
@@ -1901,13 +1903,16 @@ function applyTurnOrder(value) {
   state.turnOrder=(chosen.length===1?[...alive.slice(start),...alive.slice(0,start)]:chosen).map(p=>p.id);
   setActiveSpeaker(state.turnOrder[0]);return true;
 }
-function moveSpeaker(dir) {
+function adjacentSpeaker(dir) {
   const list = speakersInOrder();
-  if (!list.length) return;
+  if (!list.length) return null;
   let idx = list.findIndex(p => p.id === state.activeSpeakerId);
   if (idx < 0) idx = dir > 0 ? -1 : 0;
-  const next = list[(idx + dir + list.length) % list.length];
-  setActiveSpeaker(next.id);
+  return list[(idx + dir + list.length) % list.length];
+}
+function moveSpeaker(dir) {
+  const next=adjacentSpeaker(dir);
+  if(next)setActiveSpeaker(next.id);
 }
 
 function advanceSpeaker() {
@@ -2631,7 +2636,7 @@ function commitSpeech(raw, source = 'manual', forcedPlayerId = null, opts = {}) 
   if (state.speeches.length > 2000) state.speeches = state.speeches.slice(-2000);
 
   if(source==='mic') turnHasSpeech = true;
-  if (passTurn || (state.settings.autoAdvance && source === 'manual' && state.settings.scene === 'phone_local')) {
+  if (passTurn) {
     advanceSpeaker();
   }
   if (!opts.deferRender) {
@@ -2696,6 +2701,13 @@ function importLines(text) {
 // ==================== 录音区渲染 ====================
 function renderRecorder() {
   const p = playerById(state.activeSpeakerId);
+  const next=adjacentSpeaker(1),btn=$('#mobileNextBtn'),seat=$('#handoffSeat');
+  const label=x=>x.name.trim()&&state.players.some(y=>y.id!==x.id&&y.name.trim()===x.name.trim())?`${displayName(x)}（${x.seat}号）`:displayName(x);
+  btn.disabled=!next||p?.id===next.id;
+  btn.textContent=!next?'暂无存活玩家':p?.id===next.id?'仅剩当前发言人':(p?'下一位：':'首位：')+label(next);
+  const options='<option value="">'+(p?'临时点名…':'选本轮首位…')+'</option>'+speakersInOrder().map(x=>`<option value="${esc(x.id)}">${esc(displayName(x))}${x.name.trim()?' · '+x.seat+'号':''}</option>`).join('');
+  if(seat.innerHTML!==options)seat.innerHTML=options;
+  seat.value='';
   const round=state.meeting+(!state.meetingActive && state.everStarted?1:0);
   $('#turnSummary').textContent='第 '+round+' 轮顺序 · '+(state.turnOrder.length?speakersInOrder().map(x=>x.seat).join(' → '):p?'按座位轮麦（点此调整）':'待选首位，未报号先记为待归属');
   $('#activeSpeakerName').textContent = p
@@ -2726,7 +2738,7 @@ function renderRecorder() {
     } else if(sample && !wantListen && activeDemo?.map===state.settings.mapId) {
       hint.textContent = activeDemo.title+'｜'+activeDemo.hint+' 可以点「对照地图」复盘，也可以换一局。';
     } else if (phoneLocal && !wantListen) {
-      hint.textContent = '本机快速记录：用输入法键盘听写或手动补录；开麦可能和游戏语音冲突。' + (state.settings.autoAdvance ? '每记完一条会切下一位。' : '当前已关闭自动切人。');
+      hint.textContent = '连续补录会记给当前玩家。换人时点「下一位」，插话时临时点名。';
     } else if (!speechSupported()) {
       hint.textContent = '当前浏览器不支持语音识别（建议 Chrome / Edge）。仍可手动补录、整段粘贴，或点「演示一局」体验完整流程。';
     } else if (wantListen) {
@@ -3540,6 +3552,50 @@ function analyzeAll() {
 // ==================== 渲染 ====================
 let lastAnalysisAt = 0;
 let lastBriefText = '';
+// 记录层的变化：只读现有口供，不向评分器添加证据或权重。
+function renderRoundChanges(){
+  const round=state.meeting,items=[],roles=new Map(),name=id=>displayName(playerById(id));
+  for(const c of analysis.claims){
+    if(!['role','roleDeny'].includes(c.type)||GENERIC_ROLES.includes(c.role))continue;
+    const old=roles.get(c.speakerId);
+    if(c.type==='roleDeny'&&old?.role!==c.role||c.type==='role'&&old?.role===c.role)continue;
+    if(c.meeting===round)items.push({priority:old?0:2,title:old?(c.type==='role'?`${name(c.speakerId)} 改报：${old.role} → ${c.role}`:`${name(c.speakerId)} 否认先前自报的${c.role}`):`${name(c.speakerId)} 新报：${c.role}`,refs:[old,c].filter(Boolean)});
+    if(c.type==='role')roles.set(c.speakerId,c);else roles.delete(c.speakerId);
+  }
+  for(const e of analysis.evidence){
+    if(e.meeting===round&&['位置矛盾','目击冲突'].includes(e.type))items.push({priority:0,title:'报点待核对：'+e.detail,refs:e.quotes});
+  }
+  const refs=buildRefSource(),people='('+refs+')',group=people+'(?:(?:和|、|跟|还有)'+people+')?';
+  const exclude='(?:开不出|开不了|没开)(?:这|那|上一)(?:一)?刀';
+  const direct=new RegExp('^(?:我(?:只|只能|可以|能)?保)?'+group+'(?:俩|两人|两个人)?('+exclude+')(?:哈|啊|的)?$','i');
+  const promise=new RegExp('^我(?:只|只能|可以|能)?保'+group+'$','i');
+  const only=new RegExp('^我(?:只|只能)保'+group+'(这|那|上一)(?:一)?刀(?:哈|啊|的)?$','i');
+  const follow=new RegExp('^(他俩|这两个人|他们两个|他|她)('+exclude+')(?:哈|啊|的)?$');
+  let prior=null;
+  for(const sp of state.speeches.filter(s=>s.meeting===round)){
+    if(!sp.playerId||prior&&(prior.sp.playerId!==sp.playerId||prior.sp.mapId!==sp.mapId))prior=null;
+    let indirect=false;
+    for(const raw of sp.text.match(/[^，,。！？!?；;\n]+[，,。！？!?；;\n]?/g)||[]){
+      const part=raw.replace(/[，,。！？!?；;\n]$/,'').trim(),q={speechId:sp.id,snippet:part};
+      const skip=indirect||/如果|假如|听说|他说|她说|号说|转述|[“”「」"]/.test(part);
+      indirect=skip&&/[，,]$/.test(raw);
+      if(skip){prior=null;continue;}
+      const d=part.match(direct)||part.match(only),p=part.match(promise),after=part.match(follow);
+      const linked=prior&&after&&prior.names.length===(['他','她'].includes(after[1])?1:2);
+      if(sp.playerId&&!/[？?]$/.test(raw)&&(d||linked)){
+        const who=d?[d[1],d[2]].filter(Boolean):prior.names;
+        items.push({priority:1,title:`${name(sp.playerId)} 只排除${who.join('、')}开${(d?d[3]:after[2]).includes('上一')?'上一刀':(d?d[3]:after[2]).includes('那')?'那一刀':'这一刀'}`,refs:d?[q]:[prior.q,q]});
+      }
+      prior=sp.playerId&&p&&!/[？?]$/.test(raw)?{sp,q,names:[p[1],p[2]].filter(Boolean)}:null;
+    }
+  }
+  items.sort((a,b)=>a.priority-b.priority);
+  const row=i=>`<div class="round-item"><strong>${esc(i.title)}</strong>${i.refs.map(q=>`<button data-goto="${esc(q.speechId)}">「${esc(q.snippet||q.text)}」 ↗</button>`).join('')}</div>`;
+  $('#changesMeta').textContent=`第 ${round} 轮 · ${items.length} 项`;
+  const box=$('#roundChanges'),expanded=box.querySelector('details')?.open&&box.dataset.round===String(round);
+  box.dataset.round=String(round);
+  box.innerHTML=items.length?items.slice(0,3).map(row).join('')+(items.length>3?`<details${expanded?' open':''}><summary>其余 ${items.length-3} 项</summary>${items.slice(3).map(row).join('')}</details>`:''):'<p class="map-note">本轮还没有新的身份声明、限定保人或报点分歧。</p>';
+}
 
 function renderAll() {
   analysis = analyzeAll();
@@ -3550,6 +3606,7 @@ function renderAll() {
   renderSpeeches();
   renderSuspicion();
   renderEvidence();
+  renderRoundChanges();
   renderBrief();
   renderRecorder();
   renderSceneHint();
@@ -5448,7 +5505,8 @@ function bindEvents() {
   $('#copyBtn').addEventListener('click', () => copyText(lastBriefText));
   $('#prevSpeakerBtn').addEventListener('click', () => moveSpeaker(-1));
   $('#nextSpeakerBtn').addEventListener('click', () => moveSpeaker(1));
-  $('#mobilePrevBtn').addEventListener('click', () => moveSpeaker(-1));
+  $('#handoffSeat').addEventListener('change',e=>{if(e.target.value)setActiveSpeaker(e.target.value);});
+  $('#roundChanges').addEventListener('click',e=>{const b=e.target.closest('[data-goto]');if(b)focusSpeech(b.dataset.goto);});
   $('#mobileNextBtn').addEventListener('click', () => moveSpeaker(1));
   $('#sceneBtn').addEventListener('click', openSceneModal);
   $('#sceneBtnMobile').addEventListener('click', openSceneModal);

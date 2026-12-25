@@ -84,6 +84,18 @@ async def main():
             await tab('analysis')
             assert '规则参考' in await page.locator('#evidenceList').inner_text()
             assert '不计入嫌疑分' in await page.locator('#evidenceList').inner_text()
+            assert not await page.locator('#suspicionList').is_visible()
+            await tab('live')
+            await page.evaluate("GGD.state.players[1].name='小七'")
+            await page.locator('#handoffSeat').select_option(index=1)
+            assert await page.locator('#mobileNextBtn').inner_text()=='下一位：小七'
+            await page.locator('#mobileNextBtn').click()
+            assert '小七' in await page.locator('#activeSpeakerName').inner_text()
+            await page.locator('#manualInput').fill('我是侦探。过麦')
+            await page.locator('#manualInput').press('Enter')
+            assert '3号' in await page.locator('#activeSpeakerName').inner_text()
+            assert '小七 新报：侦探' in await page.locator('#roundChanges').inner_text()
+            await page.locator('#roundChanges [data-goto]').first.click()
             assert not await page.evaluate('document.documentElement.scrollWidth > innerWidth')
             assert not errors, errors
             await context.close()

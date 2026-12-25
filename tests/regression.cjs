@@ -539,10 +539,20 @@ test('中文座位前缀和带同伴位置都可解析',()=>{
   t.commitSpeech('三号：我一直和2号在餐厅','manual');
   assert.equal(t.state.speeches[0].playerId,t.state.players[2].id);assert.equal(t.locationClaims()[0].loc,'餐厅');
 });
-test('手机本机开始不抢麦，手动提交按设置切人',()=>{
+test('手机本机连续补录不抢麦，按钮预告下一位昵称，过麦才切',()=>{
   t.stopMic();t.state.settings.scene='phone_local';t.startMeeting();assert(!t.listening);
-  const first=t.state.activeSpeakerId;t.commitSpeech('我是工程师');assert.notEqual(t.state.activeSpeakerId,first);
+  t.state.players[1].name='小七';const first=t.state.activeSpeakerId;t.commitSpeech('我是工程师');assert.equal(t.state.activeSpeakerId,first);
+  assert.equal(elements.get('#mobileNextBtn').textContent,'下一位：小七');t.commitSpeech('过麦');assert.equal(t.state.activeSpeakerId,t.state.players[1].id);
   t.state.settings.autoAdvance=false;const current=t.state.activeSpeakerId;t.commitSpeech('我是加拿大鹅');assert.equal(t.state.activeSpeakerId,current);
+});
+test('本轮变化可回溯跨轮改口，限定保刀须有明确主体和出处',()=>{
+  say(1,'我是侦探');t.endMeeting();t.beginMeeting();say(1,'我是侦探');
+  const content=()=>elements.get('#roundChanges').innerHTML;assert(!content().includes('新报'));
+  say(1,'我是工程师');assert(content().includes('侦探 → 工程师'));
+  const a=say(2,'我只能保3号和4号'),b=say(2,'这两个人开不出这一刀哈');
+  assert(content().includes('只排除3号、4号开这一刀'));for(const sp of [a,b])assert(content().includes(sp.id));
+  say(2,'我只能保5号');say(3,'他开不了这一刀');assert(!content().includes('只排除5号'));
+  say(2,'如果他说，6号开不出这一刀');assert(!content().includes('只排除6号'));
 });
 test('电脑玩手机记录场景切到默认麦克风，保留原局且允许连续记录',()=>{
   say(1,'我是工程师，我在厨房');const before=JSON.stringify(t.state.speeches);
