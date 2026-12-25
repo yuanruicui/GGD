@@ -15,7 +15,7 @@ const inject=`window.TEST={
  get state(){return state},get analysis(){return analysis},get recog(){return recog},applyTurnOrder,moveSpeaker,toggleAlive,reorderSpeaker,speakersInOrder,playersInTurnOrder,bindPlayerOrderDrag,selectScene,
  commitSpeech,extractClaims,normalizeGame,renderAll,renderHistory,beginMeeting,endMeeting,startMeeting,startMic,stopMic,advanceSpeaker,assignSpeech,deleteSpeech,newGame,setupDemo,startDemo,stopDemo,archiveGame,loadState,importCurrentGame,exportCurrentGame,locationClaims,
  get history(){return history},get listening(){return wantListen},DEMO_CASES,nextDemo,correctSpeech,parsePublicRoles,currentRoleClaims,renderRoleSearch,setRound(v){mapRound=v},setMap(v){state.settings.mapId=v},setPlayer(v){mapPlayer=v},scheduleTurnPause,mapTracking,renderFloorplan,showMapRoom,
- saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,openRosterModal,applyRosterNames,parseRosterText,setPlayerCount,
+ setPlayerAlias,aliasHints,saveRoleNote,deleteRoleNote,canonicalRole,roleNames,openRoleModal,renderRoleReference,MAPS,RULE_REFERENCES,searchRoles,ROLE_PINYIN,openRosterModal,applyRosterNames,parseRosterText,setPlayerCount,
  readCloudAuth,renderRecorder,cloudHotwords,cloudSocketUrl,applyCloudResult,finishCloudRecording,completeCloud,connectCloudChannel,setupCloudAudio,startCloudRecognition,captureDesktopAudio,audioInputHelp,endDesktopSharing,CLOUD_WORKLET,setCloud(s){cloudSession=s;wantListen=true;state.meetingActive=true;},
  ocrLineCandidates,ocrRegions,invalidateOcr,renderOcrPreview,trackRecognitionSupported,prepareAudio,detectOcrCards,selectedOcrRegions,nativeOcrResults,runOcr,applyOcrNames,confirmOcrPlayerCount,portableCharacters,decodePortableText,portableTensor,
  setOcrImage(image,cards){ocrImage=image;ocrCards=cards},get audioSession(){return audioSession},setPortableSession(value){portableSessionPromise=value},
@@ -474,6 +474,23 @@ function playDemo(map,full=false){
   assert(t.state.speeches.every(s=>s.mapId===map));
   assert(elements.get('#demoVerdict').hidden);
 }
+test('每个演示都能确认简称、追溯旧目击并撤销，不改发言人和原话',()=>{
+  for(const scene of t.DEMO_CASES){
+    t.setupDemo(scene);const line=scene.lines[0],sp=say(line.seat,line.text,'demo'),id='demo_7';
+    const sight=()=>t.analysis.claims.some(c=>c.speechId===sp.id&&c.type==='sawAt'&&c.targetId===id);
+    assert(!sight());assert(t.aliasHints(sp.text).includes('data-confirm-alias="霜雪"'));
+    assert.equal(t.setPlayerAlias(id,'霜雪'),'');assert(sight(),scene.map);
+    assert.equal(sp.playerId,'demo_'+line.seat);assert.equal(sp.text,line.text);
+    t.loadState();t.renderAll();assert(sight());assert.equal(t.setPlayerAlias(id,'霜雪',true),'');assert(!sight());
+  }
+});
+test('歧义简称不自动归人，手动外号仅在本局生效',()=>{
+  t.state.players[1].name='北城霜雪';t.state.players[2].name='幻世霜雪';
+  assert(t.aliasHints('我看到霜雪在厨房').includes('data-choose-alias'));const id=t.state.players[1].id;
+  assert.equal(t.setPlayerAlias(id,'八哥'),'');assert(t.setPlayerAlias(t.state.players[2].id,'八哥'));
+  say(1,'我看到八哥在厨房');assert(t.analysis.claims.some(c=>c.type==='sawAt'&&c.targetId===id));
+  t.newGame();assert(!t.state.players.some(p=>p.aliases?.length));assert(t.history[0].players.some(p=>p.aliases?.includes('八哥')));
+});
 test('飞船演示：分清碰倒与击杀、管道与身份，优先核对报警时间但不定票',()=>{
   playDemo('mothergoose');
   const {evidence,claims,scores,vote}=t.analysis;

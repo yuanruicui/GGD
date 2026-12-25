@@ -987,6 +987,7 @@ summary{cursor:pointer}
           <span class="panel-sub" id="speechCount">0 条</span>
           <span class="spacer"></span>
           <button class="btn sm" id="reviewBtn" aria-haspopup="dialog" aria-controls="reviewDialog">对照地图</button>
+          <button class="btn sm" id="aliasManage">本局叫法</button>
           <span class="panel-sub">可校正文字或归属</span>
         </div>
         <div class="speech-list" id="speechList"></div>
@@ -1398,6 +1399,12 @@ summary{cursor:pointer}
     <button class="btn primary" id="saveRoleBtn">保存职业笔记</button>
   </div>
 </div></div>
+<div class="modal" id="aliasModal" role="dialog" aria-modal="true" aria-labelledby="aliasTitle"><div class="modal-box">
+  <div class="modal-head"><h3 id="aliasTitle">本局叫法</h3><button class="btn sm" style="margin-left:auto" data-close="aliasModal">关闭</button></div>
+  <form class="modal-body" id="aliasForm"><div class="field"><label for="aliasWord">队友怎么叫他？</label><input id="aliasWord" maxlength="16" required placeholder="例如：霜雪、八哥"></div>
+  <div class="field"><label for="aliasSeat">指的是哪位玩家？</label><select id="aliasSeat" required></select></div>
+  <button class="btn primary">记住叫法</button><p class="map-note">更新本局已有和后续发言中的人物指向，保留原话和发言人。</p><div id="aliasSaved"></div></form>
+</div></div>
 <input type="file" id="gameFileInput" accept=".json,application/json" hidden>
 
 <div class="toasts" id="toasts"></div>
@@ -1610,7 +1617,8 @@ function normalizeGame(raw) {
     if(ids.has(old)) throw Error('玩家 ID 重复');
     const id = /^[\w-]{1,80}$/.test(old) ? old : uid()+'_'+i;
     ids.set(old,id);
-    return {id,seat:i+1,name:String(p.name||'').slice(0,30),alive:p.alive!==false,color:COLORS[i%COLORS.length]};
+    const aliases=Array.isArray(p.aliases)?[...new Set(p.aliases.filter(validAlias))].slice(0,12):[];
+    return {id,seat:i+1,name:String(p.name||'').slice(0,30),...(aliases.length?{aliases}:{}),alive:p.alive!==false,color:COLORS[i%COLORS.length]};
   });
   const positive = v=> Number.isFinite(Number(v)) ? clamp(Math.floor(Number(v)),1,9999) : 1;
   const stamp = v=>Number.isFinite(Number(v)) && Number(v)>0 ? Number(v) : Date.now();
@@ -2791,13 +2799,42 @@ function renderRecorder() {
 }
 
 // ==================== 发言解析 ====================
+function validAlias(a){
+  return typeof a==='string'&&/^[\p{L}\d·_-]{2,16}$/u.test(a)&&!/^\d+$|^[零一二两三四五六七八九十\d]+号?$|^(?:我|你|他|她|大|人)们$/.test(a);
+}
+function setPlayerAlias(id,word,remove=false){
+  const p=playerById(id),a=word.trim();
+  if(!p||!validAlias(a))return '叫法需为 2–16 个字母、汉字或数字，不能是座位号。';
+  if(remove)p.aliases=(p.aliases||[]).filter(v=>v!==a);
+  else{
+    if(state.players.some(x=>x.name.trim()===a||(x.aliases||[]).includes(a)))return '这个叫法已是玩家名称或已有叫法，请先核对。';
+    if((p.aliases||[]).length>=12)return '每人最多保存 12 个叫法。';
+    p.aliases=[...(p.aliases||[]),a];
+  }
+  save();renderAll();return '';
+}
+function aliasHints(text){
+  const hints=new Map();
+  for(const m of text.matchAll(/(?:看见|看到|撞见|怀疑|我保)了?\s*([\p{L}\d·_-]{2,16}?)(?=在|去了|到了|从|钻|面刀|[，。！？,!?；;\s]|$)/gu)){
+    const a=m[1];if(!validAlias(a)||resolveRef(a)||hints.has(a))continue;
+    const matches=state.players.filter(p=>p.name.trim()!==a&&p.name.includes(a));
+    if(matches.length)hints.set(a,matches);
+  }
+  return [...hints].map(([a,ps])=>ps.length===1?`<button class="btn sm" data-confirm-alias="${esc(a)}" data-owner="${esc(ps[0].id)}">「${esc(a)}」是 ${ps[0].seat}号${esc(ps[0].name)}？</button>`:`<button class="btn sm" data-choose-alias="${esc(a)}">「${esc(a)}」可能指多人，点选席位</button>`).join(' ');
+}
+function openAliases(word=''){
+  $('#aliasWord').value=word;$('#aliasSeat').innerHTML='<option value="">请选择席位</option>'+state.players.map(p=>`<option value="${esc(p.id)}">${p.seat}号 ${esc(p.name)}</option>`).join('');
+  $('#aliasSaved').innerHTML=state.players.flatMap(p=>(p.aliases||[]).map(a=>`<p>${esc(a)} → ${p.seat}号 ${esc(p.name)} <button type="button" class="btn sm" data-remove-alias="${esc(a)}" data-owner="${esc(p.id)}">撤销</button></p>`)).join('');
+  openModal('aliasModal');
+}
 function buildRefSource(players=state.players) {
   const tokens = [];
   players.forEach(p => {
     tokens.push(`${p.seat}号`);
     if (CN_NUM[p.seat]) tokens.push(`${CN_NUM[p.seat]}号`);
     const n = (p.name || '').trim();
-    if (n && !/^\d{1,2}号?$/.test(n) && n.length <= 10) tokens.push(n);
+    if (n && !/^\d{1,2}号?$/.test(n)) tokens.push(n);
+    tokens.push(...(p.aliases||[]).filter(a=>resolveRef(a,players)?.id===p.id));
   });
   const uniq = [...new Set(tokens)].filter(Boolean).sort((a, b) => b.length - a.length);
   return uniq.map(escRe).join('|');
@@ -2813,7 +2850,8 @@ function resolveRef(token,players=state.players) {
     const seat = CN_NUM.indexOf(m[1]);
     if (seat > 0) return players.find(p=>p.seat===seat)||null;
   }
-  return players.find(p => p.name && p.name.trim() === t) || null;
+  const matches=players.filter(p=>p.name.trim()===t||(p.aliases||[]).includes(t));
+  return matches.length===1?matches[0]:null;
 }
 
 function extractLegacyClaims(text, speakerId, meeting, speechId,refSrc=buildRefSource(),findRef=resolveRef) {
@@ -4106,6 +4144,7 @@ function renderSpeeches() {
               </span>
             </div>
             ${editingSpeech===sp?`<form class="speech-editor"><label>校正这条发言<textarea name="draft" maxlength="1000" required>${esc(sp.text)}</textarea></label><label>我的单走笔记（仅此条，不计分）<select name="soloNote"><option value="">未标记</option>${state.players.map(op=>`<option value="${op.id}" ${sp.soloNoteId===op.id?'selected':''}>${op.seat}号 ${esc(op.name)}</option>`).join('')}</select></label><button class="btn sm primary" type="submit">保存校正</button> <button class="btn sm" type="button" data-cancel-edit>取消</button></form>`:`<div class="s-text">${highlightText(sp.text)}</div>`}
+            ${aliasHints(sp.text)}
             ${sp.originalText?`<details class="speech-original"><summary>已校正 · 查看原文</summary><div>${esc(sp.originalText)}</div><button class="btn sm" data-restore-speech="${sp.id}">恢复原文</button></details>`:''}
             ${sp.soloNoteId?`<div class="p-note">我的笔记：${esc(playerById(sp.soloNoteId)?.seat)}号单走（仅此条）</div>`:''}
             ${tagHTML ? `<div class="s-tags">${tagHTML}</div>` : ''}
@@ -4297,7 +4336,7 @@ function focusSpeech(speechId) {
 }
 
 // ==================== 演示模式 ====================
-const DEMO_NAMES = ['阿明','小七','老王','丸子','阿凯','糖糖','小鹿','大熊'];
+const DEMO_NAMES = ['阿明','小七','老王','丸子','阿凯','糖糖','小鹿霜雪','大熊'];
 const DEMO_LINES = [
   { seat: 4, text: '我在医疗室。糖糖站在门边，一动不动。我走过去碰了她一下，她才倒下，紧接着就开会了。' },
   { seat: 8, text: '我看到4号在医疗室。小鹿先出门，丸子进去碰到糖糖，她才倒。我没看见谁出刀；要是剑士留下的站尸，挨刀和倒下可不是同一刻。' },
@@ -4380,6 +4419,8 @@ const DEMO_ENDINGS={
   ]}
 };
 for(const scene of DEMO_CASES){
+  const room={mothergoose:'电力室',mallard:'庭院',sands:'市场',carnival:'售货亭'}[scene.map];
+  scene.lines[0].text+='早些时候我看到霜雪在'+room+'。';
   const ending=DEMO_ENDINGS[scene.map];scene.openingLength=scene.lines.length;
   Object.assign(scene,ending,{lines:[...scene.lines,...ending.lines]});
 }
@@ -4674,7 +4715,7 @@ function newGame() {
   state.meetingActive = false;
   state.everStarted = false;
   state.startedAt = null;
-  state.players.forEach(p => { p.alive = true; if(String(p.id).startsWith('demo_'))p.id=uid()+'_'+p.seat; });
+  state.players.forEach(p => { delete p.aliases;p.alive = true; if(String(p.id).startsWith('demo_'))p.id=uid()+'_'+p.seat; });
   state.activeSpeakerId = state.players[0]?.id || null;
   focusPlayerId = null;
   interimText = '';
@@ -5581,6 +5622,9 @@ function bindEvents() {
     if (sel) assignSpeech(sel.dataset.assign, sel.value || null);
   });
   $('#speechList').addEventListener('click', (e) => {
+    const confirmAlias=e.target.closest('[data-confirm-alias]'),choose=e.target.closest('[data-choose-alias]');
+    if(confirmAlias){const msg=setPlayerAlias(confirmAlias.dataset.owner,confirmAlias.dataset.confirmAlias);toast(msg||'已关联本局发言，可在「本局叫法」撤销',msg?'warn':'success');return;}
+    if(choose){openAliases(choose.dataset.chooseAlias);return;}
     const edit=e.target.closest('[data-edit-speech]'),cancel=e.target.closest('[data-cancel-edit]'),restore=e.target.closest('[data-restore-speech]');
     if(edit){
       const sp=state.speeches.find(s=>s.id===edit.dataset.editSpeech);if(!sp)return;
@@ -5601,6 +5645,9 @@ function bindEvents() {
     if(correctSpeech(sp,e.target.elements.draft.value,e.target.elements.soloNote.value))$(`[data-edit-speech="${sp.id}"]`)?.focus();
     else toast('请输入 1–1000 字的发言。','warn');
   });
+  $('#aliasManage').addEventListener('click',()=>openAliases());
+  $('#aliasForm').addEventListener('submit',e=>{e.preventDefault();const msg=setPlayerAlias($('#aliasSeat').value,$('#aliasWord').value);if(msg)toast(msg,'warn');else openAliases();});
+  $('#aliasSaved').addEventListener('click',e=>{const b=e.target.closest('[data-remove-alias]');if(b){setPlayerAlias(b.dataset.owner,b.dataset.removeAlias,true);openAliases();}});
   $('#speechList').addEventListener('keydown',e=>{
     if(e.key==='Escape'&&!e.isComposing&&e.target.closest('.speech-editor')){
       e.preventDefault();e.stopPropagation();e.target.closest('.speech-editor').querySelector('[data-cancel-edit]').click();

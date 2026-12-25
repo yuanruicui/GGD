@@ -96,6 +96,18 @@ async def main():
             assert '3号' in await page.locator('#activeSpeakerName').inner_text()
             assert '小七 新报：侦探' in await page.locator('#roundChanges').inner_text()
             await page.locator('#roundChanges [data-goto]').first.click()
+            page.on('dialog',lambda d:d.accept())
+            await page.locator('#demoBtn').click()
+            hint=page.locator('[data-confirm-alias="霜雪"]').first
+            await hint.wait_for()
+            await hint.click()
+            def match():
+                return page.evaluate("GGD.analysis.claims.some(c=>c.type==='sawAt'&&c.targetId==='demo_7'&&c.speechId===GGD.state.speeches[0].id)")
+            assert await match()
+            await page.locator('#aliasManage').click()
+            await page.locator('[data-remove-alias="霜雪"]').click()
+            assert not await match()
+            await page.locator('[data-close="aliasModal"]').click()
             assert not await page.evaluate('document.documentElement.scrollWidth > innerWidth')
             assert not errors, errors
             await context.close()
