@@ -878,6 +878,8 @@ body[data-meeting="active"] .topbar{position:static}
 #recordTools{margin-top:8px}#recordTools summary,#roundFold summary{cursor:pointer;color:var(--text-2)}#recordTools .rec-actions{display:flex;flex-wrap:wrap;justify-content:flex-start}
 #aliasModal[open]{display:flex;margin:0;width:100%;max-width:none;height:100%;max-height:none;border:0;color:var(--text)}
 @media(max-width:860px),(pointer:coarse) and (max-width:1100px){body[data-meeting="active"][data-tab="live"] .topbar .brand,body[data-meeting="active"][data-tab="live"] .match-meta{display:none}.speaker-picker{gap:4px}}
+.stance-board{border-top:1px solid var(--line);padding:10px 14px}.stance-board h4{font-size:14px;margin:0 0 6px}.stance-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:4px 0}.stance-row b{min-width:5em;font-size:13px;overflow-wrap:anywhere}.stance-chip{border:1px solid var(--line-strong);border-radius:8px;padding:4px 8px;color:var(--text);background:var(--surface-2);overflow-wrap:anywhere}.stance-chip span{font-weight:700}.stance-chip.positive span{color:var(--ok)}.stance-chip.negative span{color:var(--danger)}.stance-board blockquote{flex-basis:100%;border-left:2px solid var(--line-strong);padding:4px 10px;color:var(--text-2);overflow-wrap:anywhere}.stance-foot{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+@media(pointer:coarse){.stance-chip{min-height:44px}}
 </style>
 </head>
 <body data-tab="live">
@@ -975,6 +977,10 @@ body[data-meeting="active"] .topbar{position:static}
           <input id="manualInput" autocomplete="off" aria-label="手动补录发言" placeholder="手动补录：输入发言，回车记到当前发言人">
         </div>
         <div id="demoVerdict" class="live-box" aria-live="polite" hidden></div>
+        <details id="demoGuide" hidden><summary>演示练习 · 选案与操作</summary>
+          <p class="map-note" id="demoGuideText"></p>
+          <div class="rec-actions"><button class="btn sm" data-practice="mothergoose">飞船 · 核对时间</button><button class="btn sm" data-practice="mallard">庄园 · 单走与折返</button><button class="btn sm" data-practice="sands">古沙 · 认领与站边</button><button class="btn sm" data-practice="carnival">嘉年华 · 多轮证词</button></div>
+        </details>
           <div class="tip" id="sharedAudioControls" hidden><span id="sharedAudioStatus" role="status"></span> <button class="btn sm" id="releaseSharedAudio">结束共享</button></div>
         <div class="speaker-strip" id="speakerStrip"></div>
         <details style="margin:10px 0"><summary id="turnSummary">本轮发言顺序</summary>
@@ -991,7 +997,7 @@ body[data-meeting="active"] .topbar{position:static}
         </div>
       </div>
 
-      <details class="panel" id="roundFold"><summary class="panel-head"><span class="panel-title">本轮变化 ▾</span><span class="panel-sub" id="changesMeta"></span></summary><div id="roundChanges"></div></details>
+      <details class="panel" id="roundFold"><summary class="panel-head"><span class="panel-title">本轮变化 ▾</span><span class="panel-sub" id="changesMeta"></span></summary><div id="stanceBoard"></div><div id="roundChanges"></div></details>
       <div class="panel speech-panel">
         <div class="panel-head">
           <span class="panel-title">发言流</span>
@@ -2572,6 +2578,9 @@ function toggleMic() {
 
 function detectSpeaker(text) {
   let cleaned = String(text || '');
+  // “2号，是坏的”里逗号前是被评价的人，不是交麦指令；冒号仍可指定说话人。
+  const topic=cleaned.match(/^\s*([^，,、]{1,30})[，,、]\s*(?:我觉得|我感觉)?(?:可能|应该|好像|肯定|一定|不一定)?(?:是不是|不是|就是|是)?(?:一个|个|张)?(?:好的|坏的|好人|坏人|铁好|铁坏)/);
+  if(topic&&resolveRef(topic[1]))return {playerId:null,text:cleaned};
   const seatPrefix = cleaned.match(/^\s*(\d{1,2}|[一二三四五六七八九十]+)\s*号\s*[：:，,、]\s*/);
   if (seatPrefix) {
     const p = resolveRef(seatPrefix[1]);
@@ -2782,6 +2791,8 @@ function renderRecorder() {
     : '未选择';
   const busy = wantListen || demoRun;
   const sample=state.players.length>0&&state.players.every(p=>p.id.startsWith('demo_'));
+  $('#demoGuide').hidden=!sample;
+  if(sample)$('#demoGuideText').textContent=DEMO_CASES.find(s=>s.map===state.settings.mapId)?.hint||'';
   $('#demoBtn').textContent=sample?'换一局演示':'演示一局';
   const solved=finishedDemo();
   const verdict=$('#demoVerdict');
@@ -3064,7 +3075,7 @@ function extractLegacyClaims(text, speakerId, meeting, speechId,refSrc=buildRefS
         const target = findRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
       }
-      const beWolf = new RegExp(`(${refSrc})\\s*(?:肯定|一定|应该)?(?:是|就是)\\s*(?:鸭子|狼|杀手|刺客|坏人|内鬼|刀手)`, 'g');
+      const beWolf = new RegExp(`(${refSrc})\\s*(?:肯定|一定|应该)?(?:是|就是)\\s*(?:鸭子|狼|杀手|刺客|内鬼|刀手)`, 'g');
       for (const m of sentence.matchAll(beWolf)) {
         const target = findRef(m[1]);
         if (target && target.id !== speakerId) push({ type: 'accuse', targetId: target.id, snippet: sentence });
@@ -3104,6 +3115,8 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
   const parts=String(text).match(/[^，,。！？!?；;\n]+[，,。！？!?；;\n]?/g)||[];
   const moveVerb='(?:出发)?(?:走到|跑到|回到|经过|路过|去了|到了|到|去|回|在)';
   const nextStop=new RegExp(`^\\s*(?:然后|后来|之后|再|最后|接着|又|先)*(?:又)?${moveVerb}(?:了)?\\s*(${locSrc})`,'i');
+  // 仅匹配对已知玩家的整句评价，不把“任务是好的”或“发言很好”当作评阵营。
+  const opinionRe=new RegExp(`^(?:我(?:觉得|认为|感觉|看|认))?\\s*(${refSrc})\\s*(?:我(?:觉得|认为|感觉|认))?(可能|好像|应该|大概|看着像|更像|像|肯定|一定|绝对)?(?:就是|是)?(?:一个|个|一张|张)?(好的|坏的|好人牌?|坏人牌?|铁好人?|铁坏人?|好牌|坏牌)(?:啊|呀|的|哈)?$`,'i');
   for(const [clauseIndex,part] of parts.entries()) {
     const clause=part.replace(/[，,。！？!?；;\n]$/,'').trim();
     if(!clause)continue;
@@ -3119,13 +3132,24 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     const uncertain=/可能|好像|似乎|也许|应该|难道|是不是|是否|还是|感觉|猜测|估计|吗$/.test(clause)||/[？?]$/.test(part);
     const negative=/没(?:有)?|不是|并非|不在|不曾|别|不要|不能|不想|不打算|不保|不投|不票|不出|不跳/.test(clause);
     const timeKey=/整轮|全程|一直/.test(clause)?'整轮':/报警(?:的)?时(?:候)?|报尸(?:的)?时(?:候)?/.test(clause)?'报警时':/开会前/.test(clause)?'开会前':'';
-    const add=c=>{
+    const add=(c,snippet=clause)=>{
       const key=[c.type,c.role,c.loc,c.targetId,c.killerId,c.victimId,c.outcome,c.action,timeKey,c.loc?clauseIndex:''].join('|');
       if(seen.has(key))return;seen.add(key);
-      result.push({...c,...(recall&&['selfLoc','sawAt'].includes(c.type)?{recalled:true}:{}),speakerId,meeting,speechId,mapId,timeKey,snippet:clause});
+      result.push({...c,...(recall&&['selfLoc','sawAt'].includes(c.type)?{recalled:true}:{}),speakerId,meeting,speechId,mapId,timeKey,snippet});
     };
     if(reported || dream || uncertain || negative || /看到|看见|撞见|发现/.test(clause) || /^(?:\d+号|他|她)/.test(clause))selfContext=false;
     if(reported) continue;
+    const prev=parts[clauseIndex-1]||'',topic=prev.replace(/[，,]$/,'').trim();
+    const prefix=/[，,]$/.test(prev)&&findRef(topic)?topic:'';
+    const directOpinion=clause.match(opinionRe),opinion=directOpinion||(prefix&&(prefix+clause).match(opinionRe));
+    if(opinion&&!dream&&!/[？?]$/.test(part)&&!(/[，,]$/.test(part)&&/^(?:对吧|是不是|是吗|还是|吗)/.test((parts[clauseIndex+1]||'').trim()))){
+      const target=findRef(opinion[1]);
+      if(target&&target.id!==speakerId){
+        const tentative=clause.includes('我感觉')||['可能','好像','应该','大概','看着像','更像','像'].includes(opinion[2]);
+        add({type:'alignmentOpinion',targetId:target.id,outcome:(tentative?'偏':'认')+(opinion[3].includes('好')?'好':'坏')},directOpinion?clause:prev+clause);
+      }
+      continue;
+    }
     const legacy=extractLegacyClaims(clause,speakerId,meeting,speechId,refSrc,findRef);
     for(const c of legacy) {
       if(dream && ['selfLoc','sawAt','kill','together','vent','accuse'].includes(c.type))continue;
@@ -3143,6 +3167,11 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
     if(dream)continue;
     // 投票意向、保人、验刀与技能线索只记录说法，不能直接证明阵营。
     if(!uncertain){
+      const backing=clause.match(new RegExp(`^(?:我|这轮|我这轮|这轮我)?(?:明确)?(?:站边|站|支持)\\s*(${refSrc})(?:这边)?$`,'i'))||clause.match(new RegExp(`^(?:这轮我?|我这轮|我)听(${refSrc})的$`,'i'));
+      const followVote=new RegExp(`^(?:我|这轮|本轮|我这轮)?(?:先|要)?(?:出|投|票)(?:${refSrc})[。，,！!；;]?$`,'i').test(parts[clauseIndex+1]?.trim()||'');
+      const follow=followVote&&/[，,]$/.test(part)&&clause.match(new RegExp(`^我跟(${refSrc})走$`,'i'));
+      const backed=backing||follow;
+      if(backed&&!negative){const p=findRef(backed[1]);if(p&&p.id!==speakerId)add({type:'sideSupport',targetId:p.id});}
       const check=new RegExp(`^我(?:刚才|这轮|本轮)?(?:验了|验过|查了|验|查验)\\s*(${refSrc})\\s*(?:是|显示|结果是|结果)?\\s*(有刀|带刀|动过刀|杀过人|红的|红了|无刀|没刀|没动刀|没杀人|白的|白了)`,'g');
       for(const m of clause.matchAll(check)){
         if(negative && !/^(?:无|没)/.test(m[2]))continue;
@@ -3150,9 +3179,9 @@ function extractClaims(text, speakerId, meeting, speechId, mapId=state.settings.
       }
       if(/^(?:我|这轮|本轮|我这轮|我本轮)?(?:先|决定|选择)?(?:弃票|跳票|过票|不投票|不投了|不出人|先过)$/.test(clause))add({type:'vote',action:'弃票'});
       if(!negative){
-        const vote=new RegExp(`^(?:我|这轮|本轮|我这轮|我本轮)?(?:刚刚|刚才)?(?:建议|决定|选择|先|要|想)?(?:归票|投票给|投给|投了|投|票|出)\\s*(${refSrc})$`,'i');
+        const vote=new RegExp(`^(?:我|这轮|本轮|我这轮|我本轮)?(?:刚刚|刚才)?(?:建议|决定|选择|先|要|想)?(?:改投|改票给|归票|投票给|投给|投了|投|票|出)\\s*(${refSrc})$`,'i');
         const voted=clause.match(vote);if(voted){const p=findRef(voted[1]);if(p)add({type:'vote',targetId:p.id,action:'投票'});}
-        const clear=new RegExp(`我(?:可以|能)?(?:保|认下|认)\\s*(${refSrc})(?:\\s*(?:好人|金水))?|我给\\s*(${refSrc})\\s*(?:金水|好人)|(${refSrc})\\s*(?:是|我认)?(?:金水|好人|铁好人)`,'g');
+        const clear=new RegExp(`我(?:可以|能)?(?:保|认下|认)\\s*(${refSrc})(?:\\s*(?:好人|金水))?$|我给\\s*(${refSrc})\\s*(?:金水|好人)$|(${refSrc})\\s*(?:是|我认)?金水$`,'g');
         for(const m of clause.matchAll(clear)){const p=findRef(m[1]||m[2]||m[3]);if(p&&p.id!==speakerId)add({type:'clear',targetId:p.id});}
         const duel=new RegExp(`我(?:和|跟|与)\\s*(${refSrc})\\s*对跳\\s*(${roleSrc})?`,'gi');
         for(const m of clause.matchAll(duel)){const p=findRef(m[1]);if(p&&p.id!==speakerId)add({type:'roleChallenge',targetId:p.id,role:m[2]?canonicalRole(m[2]):''});}
@@ -3534,6 +3563,7 @@ function analyzeAll() {
   });
 
   const clueTypes={
+    alignmentOpinion:['好坏评价',c=>`${nameOf(c.speakerId)} 对 ${nameOf(c.targetId)} 的看法：${c.outcome}`,'这是发言者对玩家阵营的判断，不是身份查验或投票，不计入嫌疑分。'],
     clear:['保人说法',c=>`${nameOf(c.speakerId)} 认 ${nameOf(c.targetId)} 为好人`,'“金水 / 保人”是发言者的判断；请追问依据、同行时间与是否目击，不能直接确认阵营。'],
     check:['验刀说法',c=>`${nameOf(c.speakerId)} 称验 ${nameOf(c.targetId)} 为「${c.outcome}」`,'侦探验刀反映查验时本轮是否杀过人，不是阵营查验；有刀可能来自可击杀的鹅职业，无刀也不能排除鸭子。请核对自报职业、查验时点和版本。'],
     vote:['投票意向',c=>`${nameOf(c.speakerId)} ${c.action==='弃票'?'选择弃票':'归票 '+nameOf(c.targetId)}`,'这是口述投票意向，未读取实际票型；不因归票或弃票直接增加嫌疑分。'],
@@ -3658,6 +3688,39 @@ function analyzeAll() {
 // ==================== 渲染 ====================
 let lastAnalysisAt = 0;
 let lastBriefText = '';
+let openStanceKey='';
+function renderStances(){
+  const board=$('#stanceBoard'),round=state.meeting,spoke=new Set(),declared=new Set(),entries=new Map(),byTarget=new Map();
+  const name=id=>{const p=playerById(id);return p?p.seat+'号'+(p.name?' '+p.name:''):'待归属';};
+  for(const sp of state.speeches){
+    if(sp.meeting!==round||!sp.playerId)continue;
+    const id=sp.playerId;spoke.add(id);
+    for(const c of analysis.claimsBySpeech.get(sp.id)||[]){
+      const vote=c.type==='vote',support=c.type==='sideSupport';
+      if(!vote&&!support&&c.type!=='alignmentOpinion')continue;
+      declared.add(id);
+      const key=id+'|'+(vote?'vote':support?'support':'view|'+c.targetId);
+      const last=entries.get(key);
+      if(last?.target!==c.targetId)entries.delete(key);
+      const mark=vote?(c.targetId?'▶ 喊投':'○ 弃票'):support?'⚑ 站边':(c.outcome.endsWith('好')?'＋ ':'− ')+c.outcome;
+      entries.set(key,{key,mark,positive:support||c.outcome?.endsWith('好'),id,target:c.targetId,sp,from:vote&&last?.target&&last.target!==c.targetId?last.target:last?.from});
+    }
+  }
+  if(!spoke.size){board.innerHTML='';openStanceKey='';return;}
+  if(declared.size)$('#changesMeta').textContent=$('#changesMeta').dataset.base+' · '+declared.size+' 人表态';
+  for(const x of entries.values()){if(!byTarget.has(x.target))byTarget.set(x.target,[]);byTarget.get(x.target).push(x);}
+  const rows=[...byTarget].map(([target,xs])=>{
+    let quote='';
+    const chips=xs.map(x=>{const key=x.sp.id+'|'+x.key,open=key===openStanceKey;
+      if(open)quote='<blockquote>'+esc(name(x.id))+'：「'+esc(x.sp.text)+'」'+(x.from&&x.from!==target?' · 此前喊投 '+esc(name(x.from)):'')+'</blockquote>';
+      return `<button type="button" class="stance-chip ${!target?'':x.positive?'positive':'negative'}" data-stance="${esc(key)}" aria-expanded="${open}">${esc(name(x.id))} <span>${esc(x.mark)}</span>${target?' → '+esc(name(target)):''}</button>`;
+    }).join('');
+    return '<div class="stance-row">'+chips+quote+'</div>';
+  }).join('');
+  const list=ps=>ps.map(p=>esc(name(p.id))).join('、')||'无';
+  const html='<section class="stance-board"><h4>本轮站边</h4>'+rows+'<p class="stance-foot">○ 已说未表态：'+list(state.players.filter(p=>spoke.has(p.id)&&!declared.has(p.id)))+'</p><p class="stance-foot">… 未发言：'+list(state.players.filter(p=>p.alive&&!spoke.has(p.id)))+'</p></section>';
+  if(board.innerHTML!==html)board.innerHTML=html;
+}
 // 记录层的变化：只读现有口供，不向评分器添加证据或权重。
 function renderRoundChanges(){
   const round=state.meeting,items=[],roles=new Map(),name=id=>displayName(playerById(id));
@@ -3697,7 +3760,7 @@ function renderRoundChanges(){
   }
   items.sort((a,b)=>a.priority-b.priority);
   const row=i=>`<div class="round-item"><strong>${esc(i.title)}</strong>${i.refs.map(q=>`<button data-goto="${esc(q.speechId)}">「${esc(q.snippet||q.text)}」 ↗</button>`).join('')}</div>`;
-  $('#changesMeta').textContent=`第 ${round} 轮 · 新增 ${items.length} 项`;
+  $('#changesMeta').textContent=$('#changesMeta').dataset.base=`第 ${round} 轮 · 新增 ${items.length} 项`;
   const box=$('#roundChanges'),expanded=box.querySelector('details')?.open&&box.dataset.round===String(round);
   box.dataset.round=String(round);
   box.innerHTML=items.length?items.slice(0,3).map(row).join('')+(items.length>3?`<details${expanded?' open':''}><summary>其余 ${items.length-3} 项</summary>${items.slice(3).map(row).join('')}</details>`:''):'<p class="map-note">本轮还没有新的身份声明、限定保人或报点分歧。</p>';
@@ -3713,6 +3776,7 @@ function renderAll() {
   renderSuspicion();
   renderEvidence();
   renderRoundChanges();
+  renderStances();
   if($('#aliasModal').open)renderPendingAliases();
   renderBrief();
   renderRecorder();
@@ -4123,6 +4187,7 @@ function tagMeta(c) {
     return p ? displayName(p) : '未知';
   };
   switch (c.type) {
+    case 'alignmentOpinion': return {cls:'role',text:`好坏评价：${n(c.targetId)} · ${c.outcome}`};
     case 'role': return { cls: 'role', text: `自报身份：${c.role}` };
     case 'roleDeny': return { cls: 'warn', text: `否认身份：${c.role}` };
     case 'together': return { cls: 'together', text: `担保：${n(c.targetId)}` };
@@ -4420,32 +4485,32 @@ const DEMO_LINES = [
 ];
 
 const DEMO_CASES=[
-  {map:'mothergoose',title:'飞船 · 医疗室报尸',hint:'谁看到了击杀，谁只看到了倒地？',out:[6],lines:DEMO_LINES},
+  {map:'mothergoose',title:'飞船 · 医疗室报尸',hint:'对照 5 号的报警地点和 3 号的目击；轮末看「本轮变化」。8 号弃票不等于认好嫌疑人。',out:[6],lines:DEMO_LINES},
   {map:'mallard',title:'庄园 · 折返的口供',hint:'点「对照地图」，沿着小七的原话看她走了几段。',out:[],lines:[
     {seat:1,text:'我拉铃了。先对一下小七的路线：我两次碰见她，中间有一阵没看到。'},
-    {seat:2,text:'我从餐厅经过走廊再到厨房。路上正好和阿明打了个照面。'},
+    {seat:2,text:'我一个人从餐厅经过走廊再到厨房。进厨房之前，我在走廊遇见了阿明。他在门边，我没停下来跟他走。'},
     {seat:1,text:'我看到2号在走廊。厨房里的事我看不到，我接着往餐厅走了。'},
-    {seat:4,text:'我看到2号在厨房。我在里面做任务，她进来过，但我没跟她走。'},
+    {seat:4,text:'我看到2号一个人在厨房。我在里面做任务，她进来过，但我没跟她走。'},
     {seat:2,text:'我回到餐厅，正赶上阿明拉铃。厨房那段在前，餐厅那段在后。'},
     {seat:1,text:'报警时看到2号在餐厅。对，这就是我第二次碰见她，不是她整轮都在餐厅。'},
-    {seat:7,text:'我在图书馆。你们能对上三个地点，但没人从头跟到尾；小七中间做了什么，这几句话没说。'},
+    {seat:7,text:'我在图书馆。2号可能是好的。你们能对上三个地点，但没人从头跟到尾；小七中间做了什么，这几句话没说。'},
     {seat:8,text:'我弃票。地图上折回去很正常，不能把先后出现的两个地方当成同一时刻。'}
   ]},
-  {map:'sands',title:'古沙 · 谁报了侦探',hint:'分清亲口报牌、验刀结果和别人的转述。',out:[],lines:[
-    {seat:2,text:'我是侦探。我在市场，我验了4号没刀。只报我的结果，不替丸子担保一整轮。'},
+  {map:'sands',title:'古沙 · 谁报了侦探',hint:'顶部看侦探名额从两人争一席到一人认领；首条「已校正」可比较有刀／没刀。点站边标记核对谁说要投谁。',out:[],lines:[
+    {seat:2,text:'我是侦探。我在市场，我验了4号没刀。只报我的结果，不替丸子担保一整轮。',misheard:'没刀',heardAs:'有刀'},
     {seat:5,text:'我是侦探。我从花园到了金字塔入口。小七也报侦探？大家先留两份原话。'},
-    {seat:4,text:'我在市场。小七确实跟我打过照面，我看不见她有没有按技能。'},
+    {seat:4,text:'我在市场。小七是好的。她确实跟我打过照面，不过我看不见她有没有按技能。'},
     {seat:7,text:'5号说他是侦探，这句我听到了。他有没有验到人，我没听他说，别帮他补结果。'},
     {seat:5,text:'我不是侦探。我是工程师。刚才我故意跟了一张侦探牌，想看小七会怎么接。'},
-    {seat:1,text:'阿凯，前面那句是你自己报的，后来你也亲口否认了。试探是你给的解释，这两条先别撤。'},
+    {seat:1,text:'阿凯是坏的。这个是我的判断，不是验的。我先不投他，等他把试探的理由说完。'},
     {seat:3,text:'我看到5号在金字塔入口。位置这条我能对上，和他拿的哪张牌是两回事。'},
-    {seat:8,text:'这轮出5号。我看重的是他自己换了说法，不是场上有两个人报侦探，也不是因为丸子没刀。'}
+    {seat:8,text:'我站小七。这轮出5号。我看重的是他自己换了说法，不是场上有两个人报侦探，也不是因为丸子没刀。'}
   ]},
   {map:'carnival',title:'嘉年华 · 两轮之间的声音',hint:'分两轮读：梦中看到的人、会议音效，都不能直接认出玩家。',out:[],lines:[
     {seat:4,text:'我拉铃了。刚才在南侧游乐场，有人把我和大熊认反了，先对个点。'},
     {seat:8,text:'我从赌场到了售货亭。拉铃之前我没到南侧游乐场。'},
     {seat:7,text:'我看到8号在售货亭。我只记了铃响前这一眼。'},
-    {seat:2,text:'我弃票。售货亭这一眼对得上，没人能凭它说大熊整轮没去过别处。'},
+    {seat:2,text:'我只保8号这一刀。那一下我和他都在售货亭。前面他去哪儿我不知道。我弃票。'},
     {seat:1,round:2,text:'又开会了。上轮投票快结束时我听见喜鹊猜对的声音；谁猜的，我听不出来。'},
     {seat:3,text:'我是清醒梦者。上轮开会时，梦里我在保安室，看见有人经过，认不出是谁。'},
     {seat:8,text:'这轮我在北侧游乐场。售货亭是上一轮说的，中间这段我还没报。'},
@@ -4475,9 +4540,10 @@ const DEMO_ENDINGS={
     {round:2,out:6,seat:8,text:'上轮我喊出阿凯，最后没投出去。这轮糖糖倒在市场，我看到4号面刀6号。小七，上轮你验丸子是什么时候？',clue:'大熊目击市场击杀'},
     {seat:2,text:'上轮在市场遇见她时验的。那会儿她没用过刀，不代表这轮不能动手。两次会议别混在一起。',clue:'小七核对查验时间'},
     {seat:7,text:'我在街道。糖糖和丸子先后往市场走，接着丸子一个人回来。我只知道她回来的方向。'},
-    {seat:5,text:'我上轮假跳侦探，大家怀疑我有道理。但大熊说亲眼看到动刀的是丸子，先听她怎么解释。'},
+    {seat:5,text:'我上轮假跳侦探，大家怀疑我有道理。刚才听大熊说话我还以为他在甩锅。我先投8号。丸子，你说说他在市场哪个门？'},
     {seat:4,text:'我刀了6号。上轮我一刀都没动，听到小七报我没刀，我就想借那句话保到这轮。',clue:'丸子解释两轮差别'},
-    {seat:8,text:'这轮出4号。我改票是因为这轮亲眼看到了，不是因为侦探的结果变了。'}
+    {seat:5,text:'我改投4号。丸子自己认了，刚才我喊大熊那票收回。'},
+    {seat:8,text:'我站小七。这轮出4号。我改了上轮的想法，因为这轮亲眼看到了，不是因为侦探的结果变了。'}
   ]},
   carnival:{killer:1,role:'鸭子',solution:'破案靠的是第三轮白天的目击：小七看清阿明出刀，大熊看到他从帐篷离开，阿明承认击杀。先前的梦境和全场音效都没有指认出任何人。',lines:[
     {round:3,out:6,seat:2,text:'我在马戏团帐篷。我看到1号面刀6号，糖糖倒下时阿明就在我对面。这次是走进去亲眼看见的。',clue:'小七当面目击'},
@@ -4522,7 +4588,7 @@ function clearDemoTimers() {
 }
 
 function setupDemo(scene=DEMO_CASES[0]) {
-  state.settings.publicRoles=scene.map==='mothergoose'?['工程师','剑士']:[];
+  state.settings.publicRoles=({mothergoose:['工程师','剑士'],sands:['侦探','工程师','鹈鹕'],carnival:['清醒梦者','喜鹊'],mallard:['加拿大鹅']})[scene.map].slice();
   state.turnOrder=[];$('#turnInput').value='';
   mapCursor=null;mapRound='current';mapPlayer='';mapSource='all';mapZoom=1;
   state.players = DEMO_NAMES.map((name, i) => ({
@@ -4533,7 +4599,7 @@ function setupDemo(scene=DEMO_CASES[0]) {
     color: COLORS[i % COLORS.length]
   }));
   state.speeches = [];
-  state.roleNotes = [];
+  state.roleNotes = scene.map==='mallard'?[{id:uid(),playerId:'demo_2',role:'加拿大鹅',meeting:1,ts:Date.now()}]:[];
   state.settings.mapId = scene.map;
   state.meeting = 1;
   state.meetingActive = true;
@@ -4564,7 +4630,12 @@ function startDemo(scene) {
       if(line.out)playerBySeat(line.out).alive=false;
       const p = playerBySeat(line.seat);
       if (p) state.activeSpeakerId = p.id;
-      commitSpeech(line.text, 'demo', p ? p.id : null);
+      // 用接下来的剧本席位排麦，让交棒按钮显示真实的下一位；不提前写入其发言。
+      const following=[];for(const later of lines.slice(i+1)){if(later.round)break;following.push('demo_'+later.seat);}
+      state.turnOrder=[...new Set([p.id,...following,...state.players.filter(x=>x.alive).map(x=>x.id)])];
+      const sp=commitSpeech(line.text,'demo',p.id,{deferRender:true});
+      if(line.misheard)sp.originalText=line.text.replace(line.misheard,line.heardAs);
+      save();renderAll();
       if (i === lines.length - 1) {
         demoTimers.push(setTimeout(() => {
           if (!demoRun||generation!==demoGeneration) return;
@@ -5610,6 +5681,11 @@ function bindEvents() {
   $('#micBtn').addEventListener('click', toggleMic);
   $('#demoBtn').addEventListener('click', ()=>startDemo());
   $('#demoVerdict').addEventListener('click',e=>{const b=e.target.closest('[data-demo-quote]');if(b)focusSpeech(b.dataset.demoQuote);});
+  $('#demoGuide').addEventListener('click',e=>{
+    const action=e.target.closest('[data-practice]')?.dataset.practice;
+    const scene=DEMO_CASES.find(c=>c.map===action);
+    if(scene&&state.players.every(p=>p.id.startsWith('demo_')))startDemo(scene);
+  });
   $('#newGameBtn').addEventListener('click', newGame);
   $('#historyBtn').addEventListener('click', openHistoryModal);
   $('#copyBtn').addEventListener('click', () => copyText(lastBriefText));
@@ -5617,6 +5693,7 @@ function bindEvents() {
   $('#nextSpeakerBtn').addEventListener('click', () => moveSpeaker(1));
   $('#handoffSeat').addEventListener('change',e=>{if(e.target.value)setActiveSpeaker(e.target.value);});
   $('#roundChanges').addEventListener('click',e=>{const b=e.target.closest('[data-goto]');if(b)focusSpeech(b.dataset.goto);});
+  $('#stanceBoard').addEventListener('click',e=>{const b=e.target.closest('[data-stance]');if(!b)return;openStanceKey=openStanceKey===b.dataset.stance?'':b.dataset.stance;renderStances();Array.from($('#stanceBoard').querySelectorAll('[data-stance]')).find(x=>x.dataset.stance===b.dataset.stance)?.focus({preventScroll:true});});
   $('#mobileNextBtn').addEventListener('click', () => moveSpeaker(1));
   $('#sceneBtn').addEventListener('click', openSceneModal);
   $('#sceneBtnMobile').addEventListener('click', openSceneModal);

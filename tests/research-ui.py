@@ -117,6 +117,19 @@ async def main():
             assert await page.locator('#roundFold').evaluate('el=>el.open')
             assert '小七 新报：侦探' in await page.locator('#roundChanges').inner_text()
             await page.locator('#roundChanges [data-goto]').first.click()
+            await page.locator('#handoffSeat').select_option(index=1)
+            await page.locator('#handoffSeat').select_option(index=8)
+            await page.locator('#manualInput').fill('我站2号。这轮出4号。')
+            await page.locator('#manualInput').press('Enter')
+            await page.locator('#roundFold summary').first.click()
+            chip=page.locator('#stanceBoard button').filter(has_text='喊投').first
+            assert await chip.inner_text()=='8号 ▶ 喊投 → 4号'
+            await chip.click()
+            assert await chip.get_attribute('aria-expanded')=='true'
+            assert '我站2号。这轮出4号。' in await page.locator('#stanceBoard blockquote').inner_text()
+            await chip.click()
+            assert not await page.locator('#stanceBoard blockquote').count()
+            await page.locator('#endMeetingBtn').click()
             page.on('dialog',lambda d:d.accept())
             await page.locator('#demoBtn').click()
             await page.locator('#speechList .speech').first.wait_for()
@@ -134,6 +147,10 @@ async def main():
             assert not await match()
             await page.locator('[data-close="aliasModal"]').click()
             assert await page.locator('#aliasManage').evaluate('el=>el===document.activeElement')
+            await page.locator('#demoGuide summary').click()
+            await page.locator('[data-practice="sands"]').click()
+            await page.locator('#speechList .speech-original').first.wait_for()
+            assert await page.locator('#demoGuide button').count()==4
             assert not await page.evaluate('document.documentElement.scrollWidth > innerWidth')
             assert not errors, errors
             await context.close()

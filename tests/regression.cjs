@@ -505,15 +505,27 @@ test('庄园：离开后返回是折返，目击者不被连进自报路线',()=
   playDemo('mallard');t.setPlayer('demo_2');
   const route=t.mapTracking(t.locationClaims()).segments;
   assert.equal(route.map(s=>s.from.name+'→'+s.to.name).join(','),'餐厅→走廊,走廊→厨房,厨房→餐厅');
+  assert(t.analysis.claims.some(c=>c.type==='soloSelf'&&c.speakerId==='demo_2'));assert(t.analysis.claims.some(c=>c.type==='soloSeen'&&c.speakerId==='demo_4'&&c.targetId==='demo_2'));
+  assert(t.locationClaims().some(c=>c.loc==='走廊'&&c.recalled));assert.equal(t.state.roleNotes[0].role,'加拿大鹅');
   assert(!t.analysis.evidence.some(e=>['位置矛盾','目击冲突'].includes(e.type)));
   assert([...t.analysis.scores.values()].every(n=>n===0));t.stopDemo();
 });
 test('古沙：同报侦探不定真伪，改口有独立原话，验刀不等于阵营',()=>{
   playDemo('sands');const {claims,evidence,vote}=t.analysis;
-  assert(evidence.some(e=>e.type==='身份撞车'));assert(evidence.some(e=>e.type==='身份改口'&&e.playerIds.includes('demo_5')&&e.quotes.length>=2));
+  assert(!evidence.some(e=>e.type==='身份撞车'));assert(evidence.some(e=>e.type==='身份改口'&&e.playerIds.includes('demo_5')&&e.quotes.length>=2));
   assert(claims.some(c=>c.type==='check'&&c.targetId==='demo_4'&&c.outcome==='无刀'));
   assert(!claims.some(c=>c.type==='role'&&c.speakerId==='demo_7'));
   assert.equal(vote.playerId,'demo_5');t.stopDemo();
+});
+test('古沙公开名额先撞车再释放；已校正样例、改投与站边都有真实来源',()=>{
+  const scene=t.DEMO_CASES.find(s=>s.map==='sands');t.startDemo(scene);
+  const jobs=[...timers.values()].filter(x=>x.ms>=1050&&x.ms%1050===0).sort((a,b)=>a.ms-b.ms);
+  jobs[0].fn();assert(t.state.speeches[0].originalText.includes('有刀'));assert(t.state.speeches[0].text.includes('没刀'));
+  assert(elements.get('#mobileNextBtn').textContent.includes('阿凯'));jobs[1].fn();assert(t.analysis.evidence.some(e=>e.type==='身份撞车'));
+  for(const job of jobs.slice(2,scene.lines.length))job.fn();
+  const board=elements.get('#stanceBoard').innerHTML;
+  for(const mark of ['8号 大熊 <span>▶ 喊投</span> → 4号 丸子','5号 阿凯 <span>▶ 喊投</span> → 4号 丸子','8号 大熊 <span>⚑ 站边</span> → 2号 小七'])assert(board.includes(mark),mark);
+  assert(!board.includes('5号 阿凯 <span>▶ 喊投</span> → 8号'));t.stopDemo();
 });
 test('嘉年华：分轮保留位置，音效和梦境均不能指认具体玩家',()=>{
   playDemo('carnival');assert.equal(t.state.meeting,2);
@@ -571,6 +583,27 @@ test('交棒栏选取完整重点，转述与反问不改成肯定指认',()=>{
   say(2,q);assert(box.innerHTML.includes(q));assert(!box.innerHTML.includes('最近重点'));
   const compact=say(2,'刚才我想了好一会儿。报警时我只看到2号从厨房出来。');
   assert(box.innerHTML.includes('最近重点')&&box.innerHTML.includes('2号从厨房出来'));assert(!box.innerHTML.includes('想了好一会儿'));assert(compact.text.includes('想了好一会儿'));
+});
+test('阵营口语归一：明确评价、倾向和未知对象分开，观点不计分',()=>{
+  t.state.players[1].name='幻世霜雪';t.setPlayerAlias(t.state.players[1].id,'霜雪');
+  for(const [text,value] of [['2号是好的','认好'],['霜雪是好人','认好'],['2号，是坏的','认坏'],['我觉得2号是坏人','认坏'],['霜雪可能是坏的','偏坏'],['2号应该是好人','偏好']]){
+    const s=say(1,text),cs=t.analysis.claimsBySpeech.get(s.id);assert.equal(cs.length,1,text);assert.equal(cs[0].type,'alignmentOpinion');assert.equal(cs[0].outcome,value);assert.equal(cs[0].targetId,t.state.players[1].id);assert.equal(cs[0].snippet,text);
+  }
+  for(const text of ['是好的','是坏人','2号是好人吗','2号是坏人？','2号是坏人，对吧？','3号说，2号是坏的','如果2号是坏人','2号不一定是好人','2号任务做得好','2号不是坏人']){
+    const s=say(1,text);assert(!t.analysis.claimsBySpeech.get(s.id).some(c=>['alignmentOpinion','clear','accuse'].includes(c.type)),text);
+  }
+  assert([...t.analysis.scores.values()].every(n=>n===0));assert(t.analysis.evidence.some(e=>e.type==='好坏评价'&&e.informational));
+});
+test('站边按本轮当前口供归组，同一人改票不占旧位，目击不等于站边',()=>{
+  say(1,'我认3号是好人');say(2,'7号是坏的，但这轮我先不出他');say(3,'我看到7号在厨房');
+  say(4,'我跟3号走，这轮出7号');say(4,'这轮出7号');
+  const board=()=>elements.get('#stanceBoard').innerHTML;
+  for(const s of ['＋ 认好','− 认坏','⚑ 站边','▶ 喊投','已说未表态：3号','未发言：5号'])assert(board().includes(s),s);
+  assert.equal(board().split('▶ 喊投').length,2);
+  say(4,'我改投2号');assert(board().includes('4号 <span>▶ 喊投</span> → 2号'));
+  say(4,'我弃票');assert(!board().includes('▶ 喊投'));assert(board().includes('○ 弃票'));
+  assert(!t.extractClaims('我跟2号走，这轮出7号吗？',t.state.players[0].id,1,'x').some(c=>c.type==='sideSupport'));
+  t.endMeeting();t.beginMeeting();say(5,'我在厨房');assert(!board().includes('⚑ 站边'));
 });
 test('本轮变化可回溯跨轮改口，限定保刀须有明确主体和出处',()=>{
   say(1,'我是侦探');t.endMeeting();t.beginMeeting();say(1,'我是侦探');
